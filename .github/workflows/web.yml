@@ -47,3 +47,32 @@ jobs:
           "$chrome" --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-port=9222 --user-data-dir="$profile" http://127.0.0.1:8765/index.html > /tmp/splitlume-chrome.log 2>&1 &
           browser=$!
           node test/browser-check.mjs
+  cross-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Install pinned browser test tooling
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.58.2
+          npm audit --audit-level=high
+          ./node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
+      - name: Cross-browser financial and offline smoke
+        run: |
+          python3 test/serve.py > /tmp/splitlume-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
+          SPLITLUME_TEST_SERVER_PID="$server" node test/cross-browser.mjs ${{ matrix.browser }}

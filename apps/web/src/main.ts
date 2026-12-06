@@ -102,7 +102,7 @@ function groupDetail(g:Group,s:Snapshot,main:HTMLElement){
  const date=field("Expense date","date","off");const now=new Date();date.i.value=edit?.date??(now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0"));
  const total=moneyInput("Total amount (₹)",edit?decimal(edit.amount):"");form.append(desc.l,date.l,total.l);
  const payerFields=g.people.map(p=>({p,...moneyInput("Paid by "+p.name,edit?decimal(edit.payers.find(a=>a.personId===p.id)?.amount??0):"")}));
- const payerSet=el("fieldset");payerSet.append(el("legend","Amounts paid (must equal total)"));for(const a of payerFields)payerSet.append(a.l);form.append(payerSet);
+ const payerSet=el("fieldset");payerSet.append(el("legend","Amounts paid"),el("p","Payments must equal the total amount.","muted"));for(const a of payerFields)payerSet.append(a.l);form.append(payerSet);
  const mode=el("label","Split method");const select=el("select");for(const [value,text] of [["equal","Equal split"],["exact","Custom amounts"]]){const opt=el("option",text);opt.value=value!;select.append(opt)}select.value=edit?"exact":"equal";mode.append(select);form.append(mode);
  const shareSet=el("fieldset");shareSet.append(el("legend","Participants and shares"));
  const shareFields=g.people.map(p=>{

@@ -4,3 +4,13 @@ select{font:inherit;min-height:44px;width:100%;border:1px solid var(--line);bord
 
 /* Keep focus visible above fixed mobile navigation and allow long labels to wrap. */
 button,input,select{max-width:100%;min-width:0}button,label{overflow-wrap:anywhere}.check{min-height:44px}.check input{flex:none}.error:empty{display:none}main:focus{outline:none}main:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}html{scroll-padding-bottom:90px} @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}
+
+/* Intrinsic sizing differs across engines, especially native date/file controls. */
+.panel,.form,main,.cards,fieldset,label,.entry{grid-template-columns:minmax(0,1fr)}
+.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.panel>*,.form>*,fieldset>*,label>*,.entry>*,main>*{min-width:0;max-width:100%}
+input[type=date],input[type=file]{width:100%;min-inline-size:0;max-inline-size:100%}
+input[type=date]::-webkit-date-and-time-value{min-width:0;text-align:left}
+legend{max-width:100%;overflow-wrap:anywhere}
+
+fieldset{margin:0;min-inline-size:0;max-inline-size:100%}legend{white-space:normal;max-inline-size:100%;font-size:1rem}
