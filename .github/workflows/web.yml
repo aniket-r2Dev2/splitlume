@@ -76,3 +76,35 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
           SPLITLUME_TEST_SERVER_PID="$server" node test/cross-browser.mjs ${{ matrix.browser }}
+  quality-audits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Install pinned audit tooling
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.58.2 axe-core@4.14.1 lighthouse@13.7.0
+          npm audit --audit-level=high
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Audit application screens and cold navigation
+        run: |
+          python3 test/serve.py > /tmp/splitlume-audit-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
+          node test/audit.mjs
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          for mode in mobile desktop; do
+            args=()
+            if [ "$mode" = desktop ]; then args+=(--preset=desktop); fi
+            ./node_modules/.bin/lighthouse http://127.0.0.1:8765/index.html --only-categories=performance,accessibility --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --output=json --output-path="/tmp/splitlume-lighthouse-$mode.json" "${args[@]}"
+            node test/lighthouse-gate.mjs "/tmp/splitlume-lighthouse-$mode.json" "$mode"
+          done
