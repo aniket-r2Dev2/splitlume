@@ -124,6 +124,7 @@ try{
  await byLabel("Passphrase",pass);await click("Unlock");await until(has("Welcome, Renamed profile"));
  await cmd("Page.reload");await until(heading("Welcome back"));
 
+ assert.equal(await ev("document.querySelector('.shell')?.dataset.renderer"),"react");
  await until("!!navigator.serviceWorker.controller");
  const cached=(await cmd("Runtime.evaluate",{expression:"(async()=>{const keys=await caches.keys();const cache=await caches.open(keys.find(k=>k.startsWith('splitlume-shell:')));return (await cache.keys()).map(r=>new URL(r.url).pathname)})()",awaitPromise:true,returnByValue:true})).result.value;
  assert.ok(cached.includes("/index.html"));assert.ok(cached.includes("/modules/apps/web/src/main.js"));
