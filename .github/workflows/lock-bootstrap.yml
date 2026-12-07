@@ -1,0 +1,22 @@
+name: Dependency lock bootstrap
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  generate-lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts
+      - name: Emit generated lock for review
+        run: |
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const data=JSON.stringify(JSON.parse(readFileSync("package-lock.json","utf8")));for(let i=0;i<data.length;i+=1000)console.log("SPLITLUME_LOCK_PART:"+i+":"+data.slice(i,i+1000));console.log("SPLITLUME_LOCK_END:"+data.length)'
