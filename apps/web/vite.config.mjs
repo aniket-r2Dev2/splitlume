@@ -10,7 +10,7 @@ export default defineConfig({
   modulePreload:false,
   rollupOptions:{
    input:"src/main.ts",
-   output:{entryFileNames:"modules/apps/web/src/main.js",inlineDynamicImports:true}
+   output:{entryFileNames:"modules/apps/web/src/main.js",chunkFileNames:"modules/chunks/[name]-[hash].js"}
   }
  }
 });
