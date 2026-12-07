@@ -7,14 +7,16 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "rootDir": "../..",
-    "outDir": "dist/modules",
+    "outDir": ".test-build",
     "noEmitOnError": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "jsx": "react-jsx"
   },
   "include": [
     "src/**/*.ts",
     "../../packages/local-data/src/**/*.ts",
     "../../packages/vault/src/**/*.ts",
-    "../../packages/ledger/src/**/*.ts"
+    "../../packages/ledger/src/**/*.ts",
+    "src/**/*.tsx"
   ]
 }
