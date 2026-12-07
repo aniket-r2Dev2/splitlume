@@ -143,6 +143,13 @@ try{
 
  // A real response must enforce CSP; DOM insertion of inline script must fail.
  const headers=await fetch("http://127.0.0.1:8765/index.html").then(r=>r.headers);
+ const assetUrl="http://127.0.0.1:8765/modules/apps/web/src/main.js";
+ const compressed=await fetch(assetUrl,{headers:{"Accept-Encoding":"gzip"}});
+ const identity=await fetch(assetUrl,{headers:{"Accept-Encoding":"identity"}});
+ assert.equal(compressed.headers.get("content-encoding"),"gzip");
+ assert.equal(identity.headers.get("content-encoding"),null);
+ assert.equal(compressed.headers.get("vary"),"Accept-Encoding");
+ assert.deepEqual(new Uint8Array(await compressed.arrayBuffer()),new Uint8Array(await identity.arrayBuffer()),"Negotiated compression must preserve decoded asset bytes");
  assert.match(headers.get("content-security-policy"),/default-src 'none'/);
  assert.equal(headers.get("x-frame-options"),"DENY");
  assert.equal(await fetch("http://127.0.0.1:8765/sw.js").then(r=>r.headers.get("cache-control")),"no-store");
