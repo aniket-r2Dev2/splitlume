@@ -1,6 +1,6 @@
 # Release gates
 
-Run npm ci, npm run lint, npm run typecheck, npm run build, and node --test test/*.test.mjs from apps/web. The CI browser suite runs against a local static server that applies the checked-in Pages headers. This is not proof that a live Cloudflare deployment applies the same headers.
+Run npm ci, npm run lint, npm run typecheck, npm run build, and node --test test/*.test.mjs from apps/web. The CI browser suite runs against a local static server that applies the checked-in Pages headers and negotiated gzip for compressible assets. The production host must be independently verified. Offline preparation starts after initial screen rendering and page load, with bounded idle scheduling; every release asset is still integrity-verified before activation. This is not proof that a live Cloudflare deployment applies the same headers.
 
 The offline worker uses SHA-256 integrity for every precached asset and rejects mixed releases. New workers wait until existing controlled tabs close. Financial records remain in encrypted IndexedDB, not Cache Storage. Keep independent encrypted backups. A failed installation must leave the active release usable.
 
