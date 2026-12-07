@@ -3,8 +3,11 @@ import { IndexedDbStore } from "../../../packages/vault/src/index.js";
 import { balances, equalSplit, simplify, replaceEntry, removeEntry, type Expense, type Allocation } from "../../../packages/ledger/src/index.js";
 import { csvExport, jsonExport } from "./export.js";
 import { startPwa, pwaStatus, checkPwaUpdate } from "./pwa.js";
-import { mountShell, mountLegacy, type Tab } from "./shell.js";
+import type { Tab } from "./shell.js";
 const root=document.querySelector<HTMLDivElement>("#app")!;
+let shell:typeof import("./shell.js")|undefined;
+async function ensureShell(){shell??=await import("./shell.js")}
+function mountLegacy(main:HTMLElement){shell?.disposeShell();root.replaceChildren(main)}
 let store:IndexedDbStore;
 let repo:LocalRepository;
 let exists=false;
@@ -36,7 +39,7 @@ function auth(){
  if(!exists)form.append(name.l);form.append(pass.l);
  const submit=el("button",exists?"Unlock":"Create profile","primary");submit.type="submit";form.append(submit);
  form.addEventListener("submit",e=>{e.preventDefault();const secret=pass.i.value;const display=name.i.value.trim();pass.i.value="";
-  void run(async()=>{if(exists)await repo.unlock(secret);else {await repo.create(secret,display);exists=true}page="Overview"},exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase.");});
+  void run(async()=>{await ensureShell();if(exists)await repo.unlock(secret);else {await repo.create(secret,display);exists=true}page="Overview"},exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase.");});
  panel.append(form,errorBox(),el("p","Your data is encrypted on this device. No online account is required. Keep your passphrase and encrypted backups safe; there is no remote recovery.","hint muted"));panel.append(restoreForm());main.append(panel);mountLegacy(main);
 }
 function totals(s:Snapshot){
@@ -202,7 +205,7 @@ function render(){
  const host=el("div");
  if(page==="Overview")dashboard(s,host);else if(page==="Groups")groups(s,host);else if(page==="Activity")activity(s,host);else settings(s,host);
  content.append(...host.childNodes);
- mountShell({page,message,content,onNavigate:tab=>{page=tab;selectedGroup=null;editing=null;message="";navigate()},onLock:()=>{repo.lock();selectedGroup=null;editing=null;message="";navigate()}});
+ shell!.mountShell({page,message,content,onNavigate:tab=>{page=tab;selectedGroup=null;editing=null;message="";navigate()},onLock:()=>{repo.lock();selectedGroup=null;editing=null;message="";navigate()}});
 
 }
 async function start(){
