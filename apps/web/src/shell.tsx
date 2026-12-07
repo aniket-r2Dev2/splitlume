@@ -1,0 +1,45 @@
+import {useLayoutEffect,useRef} from "react";
+import {createRoot} from "react-dom/client";
+import {flushSync} from "react-dom";
+
+export const tabs=["Overview","Groups","Activity","Settings"] as const;
+export type Tab=(typeof tabs)[number];
+
+function Brand(){
+ return <div className="brand"><img src="./brand.svg" alt=""/><span>splitlume</span></div>;
+}
+function Navigation({page,onNavigate}:{page:Tab;onNavigate:(tab:Tab)=>void}){
+ return <nav aria-label="Main navigation">{tabs.map(tab=><button key={tab} type="button" aria-current={page===tab?"page":undefined} onClick={()=>onNavigate(tab)}>{tab}</button>)}</nav>;
+}
+// React owns the shell. The existing forms own only the contents of this host.
+// A new page render replaces the previous form DOM, preserving current focus and lock semantics.
+function LegacyContent({content}:{content:HTMLElement|DocumentFragment}){
+ const host=useRef<HTMLDivElement>(null);
+ useLayoutEffect(()=>{
+  const node=host.current!;
+  node.replaceChildren(content);
+  return ()=>node.replaceChildren();
+ },[content]);
+ return <div className="legacy-content" ref={host}/>;
+}
+type ShellProps={page:Tab;message:string;content:DocumentFragment;onNavigate:(tab:Tab)=>void;onLock:()=>void};
+function Shell({page,message,content,onNavigate,onLock}:ShellProps){
+ return <div className="shell" data-renderer="react">
+  <aside><Brand/><Navigation page={page} onNavigate={onNavigate}/></aside>
+  <main id="main" tabIndex={-1}>
+   <header className="top"><h1>{page}</h1><button type="button" onClick={onLock}>Lock vault</button></header>
+   <p className="error" role="alert" tabIndex={-1}>{message}</p>
+   <LegacyContent content={content}/>
+  </main>
+ </div>;
+}
+const root=createRoot(document.querySelector<HTMLDivElement>("#app")!);
+let revision=0;
+// Synchronous commit preserves the controller's explicit post-render focus behavior.
+// Remount the screen to clear disabled controls and avoid stale form state.
+export function mountShell(props:ShellProps){
+ flushSync(()=>root.render(<Shell key={++revision} {...props}/>));
+}
+export function mountLegacy(content:HTMLElement){
+ flushSync(()=>root.render(<LegacyContent key={++revision} content={content}/>));
+}
