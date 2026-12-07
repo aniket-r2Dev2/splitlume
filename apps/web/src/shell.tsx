@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef} from "react";
-import {createRoot} from "react-dom/client";
+import {createRoot,type Root} from "react-dom/client";
 import {flushSync} from "react-dom";
 
 export const tabs=["Overview","Groups","Activity","Settings"] as const;
@@ -33,13 +33,14 @@ function Shell({page,message,content,onNavigate,onLock}:ShellProps){
   </main>
  </div>;
 }
-const root=createRoot(document.querySelector<HTMLDivElement>("#app")!);
+let root:Root|undefined;
+function getRoot(){return root??=createRoot(document.querySelector<HTMLDivElement>("#app")!)}
 let revision=0;
 // Synchronous commit preserves the controller's explicit post-render focus behavior.
 // Remount the screen to clear disabled controls and avoid stale form state.
 export function mountShell(props:ShellProps){
- flushSync(()=>root.render(<Shell key={++revision} {...props}/>));
+ flushSync(()=>getRoot().render(<Shell key={++revision} {...props}/>));
 }
-export function mountLegacy(content:HTMLElement){
- flushSync(()=>root.render(<LegacyContent key={++revision} content={content}/>));
+export function disposeShell(){
+ if(root){const current=root;flushSync(()=>current.unmount());root=undefined}
 }
