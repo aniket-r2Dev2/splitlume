@@ -64,9 +64,8 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - name: Install pinned browser test tooling
+      - name: Install browser binaries from locked tooling
         run: |
-          npm install --no-save --package-lock=false --ignore-scripts playwright@1.58.2
           npm audit --audit-level=high
           ./node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
       - name: Cross-browser financial and offline smoke
@@ -89,9 +88,8 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - name: Install pinned audit tooling
+      - name: Install audit browser from locked tooling
         run: |
-          npm install --no-save --package-lock=false --ignore-scripts playwright@1.58.2 axe-core@4.14.1 lighthouse@13.7.0
           npm audit --audit-level=high
           ./node_modules/.bin/playwright install --with-deps chromium
       - name: Audit application screens and cold navigation
