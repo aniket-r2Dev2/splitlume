@@ -219,5 +219,8 @@ async function start(){
  }catch{const main=el("main");main.id="main";main.tabIndex=-1;main.append(el("h1","Storage unavailable"),el("p","Use a supported browser on HTTPS or localhost with local storage enabled."));mountLegacy(main)}
 }
 window.addEventListener("splitlume-pwa-status",()=>{const status=document.querySelector("#offline-status");if(status)status.textContent=pwaStatus()});
-void startPwa();
-void start();
+// Render the local profile before competing with its first paint for cache installation.
+void start().then(()=>{
+ const prepare=()=>{if("requestIdleCallback" in window)window.requestIdleCallback(()=>void startPwa(),{timeout:1000});else void startPwa()};
+ if(document.readyState==="complete")prepare();else window.addEventListener("load",prepare,{once:true});
+});
