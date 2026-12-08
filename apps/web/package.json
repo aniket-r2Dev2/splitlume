@@ -6,12 +6,19 @@
   "scripts": {
     "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
     "typecheck": "tsc --noEmit",
-    "build": "tsc && node scripts/build.mjs"
+    "build": "tsc && vite build && node scripts/build.mjs"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "playwright": "1.58.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "axe-core": "4.14.1",
-    "lighthouse": "13.7.0"
+    "lighthouse": "13.7.0",
+    "playwright": "1.58.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

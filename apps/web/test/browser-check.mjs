@@ -33,6 +33,7 @@ try{
  await fill('input[type=text]',"Browser profile");
  await byLabel("Passphrase",pass);
  await click("Create profile");await until(heading("Overview"));
+ assert.equal(await ev("document.querySelector('.shell')?.dataset.renderer"),"react");
  await click("Groups");await until(heading("Groups"));assert.equal(await ev("document.activeElement.id"),"main");
  await fill('input[type=text]',"Weekend trip");await click("Create group");
  await until("document.querySelector('strong')?.textContent==='Weekend trip'");
@@ -132,6 +133,7 @@ try{
  await cmd("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
  await cmd("Page.reload");await until(heading("Welcome back"));
  await byLabel("Passphrase",pass);await click("Unlock");await until(has("Welcome, Renamed profile"));
+ assert.equal(await ev("document.querySelector('.shell')?.dataset.renderer"),"react");
  await click("Groups");await click("Open group");await until(has("Alex pays Renamed profile: ₹6.00"));
  await byLabel("Settlement amount (₹)","6.00");await click("Record settlement");await until(has("Everyone is settled up."));
  await cmd("Page.reload");await until(heading("Welcome back"));
@@ -141,6 +143,13 @@ try{
 
  // A real response must enforce CSP; DOM insertion of inline script must fail.
  const headers=await fetch("http://127.0.0.1:8765/index.html").then(r=>r.headers);
+ const assetUrl="http://127.0.0.1:8765/modules/apps/web/src/main.js";
+ const compressed=await fetch(assetUrl,{headers:{"Accept-Encoding":"gzip"}});
+ const identity=await fetch(assetUrl,{headers:{"Accept-Encoding":"identity"}});
+ assert.equal(compressed.headers.get("content-encoding"),"gzip");
+ assert.equal(identity.headers.get("content-encoding"),null);
+ assert.equal(compressed.headers.get("vary"),"Accept-Encoding");
+ assert.deepEqual(new Uint8Array(await compressed.arrayBuffer()),new Uint8Array(await identity.arrayBuffer()),"Negotiated compression must preserve decoded asset bytes");
  assert.match(headers.get("content-security-policy"),/default-src 'none'/);
  assert.equal(headers.get("x-frame-options"),"DENY");
  assert.equal(await fetch("http://127.0.0.1:8765/sw.js").then(r=>r.headers.get("cache-control")),"no-store");

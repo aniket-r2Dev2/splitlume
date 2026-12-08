@@ -14,6 +14,6 @@ test("release hash covers every cached asset and worker template",async()=>{
  const assets=JSON.parse(worker.match(/^const ASSETS=(.+);$/m)[1]);
  const hash=createHash("sha256");hash.update(await readFile("sw.template.js","utf8"));
  for(const asset of assets){assert.match(asset,/^(?:index\.html|style\.css|manifest\.webmanifest|brand\.svg|icon-(?:192|512|maskable)\.png|modules\/.+\.js)$/);hash.update(asset);hash.update(await readFile("dist/"+asset))}
- assert.equal(hash.digest("hex").slice(0,24),release);assert.ok(assets.includes("modules/apps/web/src/pwa.js"));
+ assert.equal(hash.digest("hex").slice(0,24),release);assert.ok(assets.includes("modules/apps/web/src/main.js"));assert.ok(assets.some(p=>/^modules\/chunks\/shell-[^/]+\.js$/.test(p)),"Lazy React shell must be precached");
  assert.ok(!worker.includes("skipWaiting("));
 });

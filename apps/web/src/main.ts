@@ -3,16 +3,19 @@ import { IndexedDbStore } from "../../../packages/vault/src/index.js";
 import { balances, equalSplit, simplify, replaceEntry, removeEntry, type Expense, type Allocation } from "../../../packages/ledger/src/index.js";
 import { csvExport, jsonExport } from "./export.js";
 import { startPwa, pwaStatus, checkPwaUpdate } from "./pwa.js";
+import type { Tab } from "./shell.js";
 const root=document.querySelector<HTMLDivElement>("#app")!;
+let shell:typeof import("./shell.js")|undefined;
+async function ensureShell(){shell??=await import("./shell.js")}
+function mountLegacy(main:HTMLElement){shell?.disposeShell();root.replaceChildren(main)}
 let store:IndexedDbStore;
 let repo:LocalRepository;
 let exists=false;
 let busy=false;
-let page="Overview";
+let page:Tab="Overview";
 let selectedGroup:string|null=null;
 let editing:string|null=null;
 let message="";
-const tabs=["Overview","Groups","Activity","Settings"];
 function el<K extends keyof HTMLElementTagNameMap>(tag:K, text="",cls=""):HTMLElementTagNameMap[K]{
   const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;
 }
@@ -36,8 +39,8 @@ function auth(){
  if(!exists)form.append(name.l);form.append(pass.l);
  const submit=el("button",exists?"Unlock":"Create profile","primary");submit.type="submit";form.append(submit);
  form.addEventListener("submit",e=>{e.preventDefault();const secret=pass.i.value;const display=name.i.value.trim();pass.i.value="";
-  void run(async()=>{if(exists)await repo.unlock(secret);else {await repo.create(secret,display);exists=true}page="Overview"},exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase.");});
- panel.append(form,errorBox(),el("p","Your data is encrypted on this device. No online account is required. Keep your passphrase and encrypted backups safe; there is no remote recovery.","hint muted"));panel.append(restoreForm());main.append(panel);root.replaceChildren(main);
+  void run(async()=>{await ensureShell();if(exists)await repo.unlock(secret);else {await repo.create(secret,display);exists=true}page="Overview"},exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase.");});
+ panel.append(form,errorBox(),el("p","Your data is encrypted on this device. No online account is required. Keep your passphrase and encrypted backups safe; there is no remote recovery.","hint muted"));panel.append(restoreForm());main.append(panel);mountLegacy(main);
 }
 function totals(s:Snapshot){
  const result=new Map<string,{owed:bigint;owes:bigint}>();
@@ -197,13 +200,13 @@ function settings(s:Snapshot,main:HTMLElement){
 function render(){
  if(!repo.unlocked){selectedGroup=null;editing=null;auth();return}
  const s=repo.current();
- const shell=el("div","","shell");const aside=el("aside");aside.append(brand());
- const nav=el("nav");nav.setAttribute("aria-label","Main navigation");
- for(const tab of tabs){const b=button(tab,()=>{page=tab;selectedGroup=null;editing=null;message="";render();document.querySelector<HTMLElement>("#main")?.focus()});if(page===tab)b.setAttribute("aria-current","page");nav.append(b)}
- aside.append(nav);
- const main=el("main");main.id="main";main.tabIndex=-1;const top=el("header","","top");top.append(el("h1",page),button("Lock vault",()=>{repo.lock();selectedGroup=null;editing=null;message="";navigate()}));main.append(top,errorBox());
- if(page==="Overview")dashboard(s,main);else if(page==="Groups")groups(s,main);else if(page==="Activity")activity(s,main);else settings(s,main);
- shell.append(aside,main);root.replaceChildren(shell);
+ const content=document.createDocumentFragment();
+ // Existing native form workflows remain isolated until their React migration.
+ const host=el("div");
+ if(page==="Overview")dashboard(s,host);else if(page==="Groups")groups(s,host);else if(page==="Activity")activity(s,host);else settings(s,host);
+ content.append(...host.childNodes);
+ shell!.mountShell({page,message,content,onNavigate:tab=>{page=tab;selectedGroup=null;editing=null;message="";navigate()},onLock:()=>{repo.lock();selectedGroup=null;editing=null;message="";navigate()}});
+
 }
 async function start(){
  try{
@@ -213,8 +216,11 @@ async function start(){
  setInterval(()=>{if(!repo.unlocked&&root.querySelector(".shell")&&!busy){message="Vault locked after inactivity.";navigate()}},250);
  window.addEventListener("pagehide",()=>repo.lock());
  window.addEventListener("pageshow",e=>{if(e.persisted){repo.lock();render()}});
- }catch{const main=el("main");main.id="main";main.tabIndex=-1;main.append(el("h1","Storage unavailable"),el("p","Use a supported browser on HTTPS or localhost with local storage enabled."));root.replaceChildren(main)}
+ }catch{const main=el("main");main.id="main";main.tabIndex=-1;main.append(el("h1","Storage unavailable"),el("p","Use a supported browser on HTTPS or localhost with local storage enabled."));mountLegacy(main)}
 }
 window.addEventListener("splitlume-pwa-status",()=>{const status=document.querySelector("#offline-status");if(status)status.textContent=pwaStatus()});
-void startPwa();
-void start();
+// Render the local profile before competing with its first paint for cache installation.
+void start().then(()=>{
+ const prepare=()=>{if("requestIdleCallback" in window)window.requestIdleCallback(()=>void startPwa(),{timeout:1000});else void startPwa()};
+ if(document.readyState==="complete")prepare();else window.addEventListener("load",prepare,{once:true});
+});
