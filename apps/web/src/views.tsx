@@ -26,6 +26,6 @@ export function Activity({snapshot}:{snapshot:Snapshot}){
  const rows=activityRows(snapshot);
  return <Panel title="Ledger entries">
   {rows.length===0?<p className="muted" data-view="activity">No recorded entries yet.</p>:
-   <ul className="activity-list" data-view="activity">{rows.map(row=><li key={row.key}>{row.group+" · "+row.description+" · "+row.amount}</li>)}</ul>}
+   <ul role="list" className="activity-list" data-view="activity">{rows.map(row=><li key={row.key}>{row.group+" · "+row.description+" · "+row.amount}</li>)}</ul>}
  </Panel>;
 }
