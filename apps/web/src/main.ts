@@ -44,6 +44,11 @@ function auth(){
   void run(async()=>{await ensureShell();if(exists)await repo.unlock(secret);else {await repo.create(secret,display);exists=true}page="Overview"},exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase.");});
  panel.append(form,errorBox(),el("p","Your data is encrypted on this device. No online account is required. Keep your passphrase and encrypted backups safe; there is no remote recovery.","hint muted"));panel.append(restoreForm());main.append(panel);mountLegacy(main);
 }
+// Settings retains its native form until the next migration increment.
+function submit(form:HTMLFormElement,label:string,action:()=>Promise<void>){
+ const b=el("button",label,"primary");b.type="submit";form.append(b);
+ form.addEventListener("submit",e=>{e.preventDefault();void run(action,"Could not save. Check amounts, participants and exact totals, then try again.")});
+}
 function updateGroup(groupId:string,edit:(g:Group)=>void){return repo.change(d=>{const g=d.groups.find(g=>g.id===groupId);if(!g)throw Error("Group missing");edit(g)})}
 const saveFailure="Could not save. Check amounts, participants and exact totals, then try again.";
 const groupActions:GroupActions={
