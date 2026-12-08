@@ -3,7 +3,8 @@ import { IndexedDbStore } from "../../../packages/vault/src/index.js";
 import { balances, equalSplit, simplify, replaceEntry, removeEntry, type Expense, type Allocation } from "../../../packages/ledger/src/index.js";
 import { csvExport, jsonExport } from "./export.js";
 import { startPwa, pwaStatus, checkPwaUpdate } from "./pwa.js";
-import type { Tab } from "./shell.js";
+import type { Tab, ScreenContent } from "./shell.js";
+import {formatAmount as format} from "./presentation.js";
 const root=document.querySelector<HTMLDivElement>("#app")!;
 let shell:typeof import("./shell.js")|undefined;
 async function ensureShell(){shell??=await import("./shell.js")}
@@ -41,24 +42,6 @@ function auth(){
  form.addEventListener("submit",e=>{e.preventDefault();const secret=pass.i.value;const display=name.i.value.trim();pass.i.value="";
   void run(async()=>{await ensureShell();if(exists)await repo.unlock(secret);else {await repo.create(secret,display);exists=true}page="Overview"},exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase.");});
  panel.append(form,errorBox(),el("p","Your data is encrypted on this device. No online account is required. Keep your passphrase and encrypted backups safe; there is no remote recovery.","hint muted"));panel.append(restoreForm());main.append(panel);mountLegacy(main);
-}
-function totals(s:Snapshot){
- const result=new Map<string,{owed:bigint;owes:bigint}>();
- for(const group of s.groups){const b=balances(group.people.map(p=>p.id),group.entries).get(s.profile.id)??0;const t=result.get(group.currency)??{owed:0n,owes:0n};if(b>0)t.owed+=BigInt(b);else t.owes-=BigInt(b);result.set(group.currency,t)}
- return result;
-}
-function format(n:bigint,currency:string){
- // Exact minor units; group currency exponent registry is not implemented yet.
- if(currency==="INR"){const magnitude=n<0n?-n:n;return (n<0n?"−":"")+"₹"+(magnitude/100n).toLocaleString("en-IN")+"."+String(magnitude%100n).padStart(2,"0")}
- return currency+" "+n.toLocaleString()+" minor units";
-}
-function dashboard(s:Snapshot,main:HTMLElement){
- main.append(el("p","Welcome, "+s.profile.name,"muted"));
- const cards=el("div","","cards");
- const t=totals(s);
- if(!t.size){const c=el("section","","panel");c.append(el("h2","Your balances"),el("p","No balances yet. Create a group to begin.","muted"));cards.append(c)}
- for(const [currency,b] of t){const c=el("section","","panel");c.append(el("h2",currency+" balance"),el("p",format(b.owed-b.owes,currency),"metric"),el("p","You are owed: "+format(b.owed,currency)),el("p","You owe: "+format(b.owes,currency)));cards.append(c)}
- main.append(cards);
 }
 function groups(s:Snapshot,main:HTMLElement){
  const selected=s.groups.find(g=>g.id===selectedGroup);if(selected){groupDetail(selected,s,main);return}
@@ -149,11 +132,6 @@ function groupDetail(g:Group,s:Snapshot,main:HTMLElement){
  }main.append(entries);
 }
 
-function activity(s:Snapshot,main:HTMLElement){
- const section=el("section","","panel");section.append(el("h2","Ledger entries"));
- let count=0;for(const g of s.groups)for(const entry of g.entries){count++;section.append(el("p",g.name+" · "+(entry.kind==="expense"?entry.description??"Expense":"Settlement")+" · "+format(BigInt(entry.amount),g.currency)))}
- if(!count)section.append(el("p","No recorded entries yet.","muted"));main.append(section);
-}
 function download(name:string,raw:string,type:string){
  const url=URL.createObjectURL(new Blob([raw],{type}));const a=el("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -200,11 +178,14 @@ function settings(s:Snapshot,main:HTMLElement){
 function render(){
  if(!repo.unlocked){selectedGroup=null;editing=null;auth();return}
  const s=repo.current();
- const content=document.createDocumentFragment();
- // Existing native form workflows remain isolated until their React migration.
- const host=el("div");
- if(page==="Overview")dashboard(s,host);else if(page==="Groups")groups(s,host);else if(page==="Activity")activity(s,host);else settings(s,host);
- content.append(...host.childNodes);
+ let content:ScreenContent;
+ if(page==="Overview")content={kind:"overview",snapshot:s};
+ else if(page==="Activity")content={kind:"activity",snapshot:s};
+ else{
+  const host=el("div");if(page==="Groups")groups(s,host);else settings(s,host);
+  const fragment=document.createDocumentFragment();fragment.append(...host.childNodes);
+  content={kind:"legacy",fragment};
+ }
  shell!.mountShell({page,message,content,onNavigate:tab=>{page=tab;selectedGroup=null;editing=null;message="";navigate()},onLock:()=>{repo.lock();selectedGroup=null;editing=null;message="";navigate()}});
 
 }

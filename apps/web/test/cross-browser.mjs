@@ -15,6 +15,8 @@ const visible=async text=>page.getByText(text,{exact:true}).first().waitFor();
 try{
  await page.goto(url);await heading("Create your local profile");
  await fill("Your name","Browser owner");await fill("Passphrase",pass);await click("Create profile");await heading("Overview");
+ await page.locator('[data-view="overview"]').waitFor();await visible("No balances yet. Create a group to begin.");
+ await click("Activity");await visible("No recorded entries yet.");
  await click("Groups");await fill("Group name","Offline trip");await click("Create group");
  await click("Open group: Offline trip");await fill("Participant name","Alex");await click("Add participant");await page.getByLabel("Include Alex",{exact:true}).waitFor();
  await fill("Description","Dinner");await fill("Total amount (₹)","100.00");await fill("Paid by Browser owner","100.00");await click("Add expense");await visible("Alex pays Browser owner: ₹50.00");
@@ -27,6 +29,8 @@ try{
   await page.emulateMedia({colorScheme});
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()),colorScheme==="dark"?"#111816":"#fafaf9");
  }
+ await click("Overview");await visible("You are owed: ₹50.00");await visible("You owe: ₹0.00");
+ await click("Activity");await visible("Offline trip · Dinner · ₹100.00");
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});
  // Stop the origin itself: WebKit's emulated offline navigation can fail before
  // service-worker fetch dispatch. Verify the real outage independently.
@@ -46,6 +50,8 @@ try{
  await click("Groups");await click("Open group: Offline trip");await visible("Alex pays Browser owner: ₹50.00");
  await fill("Settlement amount (₹)","50.00");await click("Record settlement");await visible("Everyone is settled up.");
  await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
+ await page.locator('[data-view="overview"]').waitFor();await visible("You are owed: ₹0.00");
+ await click("Activity");await visible("Offline trip · Dinner · ₹100.00");await visible("Offline trip · Settlement · ₹50.00");
  await click("Groups");await click("Open group: Offline trip");await visible("Everyone is settled up.");
 
  console.log("PASS "+engine+": onboarding, expense, responsive themes, offline reload, settlement and persistence");
