@@ -40,6 +40,20 @@ try{
  await click("Overview");await visible("You are owed: ₹50.00");await visible("You owe: ₹0.00");
  await click("Activity");await visible("Offline trip · Dinner · ₹100.00");
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});
+ await click("Settings");await page.locator('[data-view="settings"]').waitFor();await visible("Offline access ready.");
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Settings overflow at "+width);
+ }
+ const pendingBackup=page.waitForEvent("download");
+ await click("Download encrypted backup");const backup=await pendingBackup;
+ const backupPath=await backup.path();assert.ok(backupPath);
+ await page.getByLabel("Profile name",{exact:true}).fill("Temporary owner");await click("Save profile name");await visible("Temporary owner");
+ await fill("Current passphrase",pass);await fill("Type DELETE to confirm","NO");await click("Delete local data");await visible("Deletion failed. Check your passphrase and type DELETE exactly.");
+ assert.equal(await page.getByLabel("Current passphrase",{exact:true}).inputValue(),"");
+ await page.getByLabel("Encrypted backup file",{exact:true}).setInputFiles(backupPath);
+ await fill("Backup passphrase",pass);await page.getByLabel("Replace existing local data",{exact:true}).check();await click("Restore backup");
+ await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("Welcome, Browser owner");await visible("You are owed: ₹50.00");
  // Stop the origin itself: WebKit's emulated offline navigation can fail before
  // service-worker fetch dispatch. Verify the real outage independently.
  const serverPid=Number(process.env.SPLITLUME_TEST_SERVER_PID);
@@ -61,6 +75,7 @@ try{
  await page.locator('[data-view="overview"]').waitFor();await visible("You are owed: ₹0.00");
  await click("Activity");await visible("Offline trip · Dinner · ₹100.00");await visible("Offline trip · Settlement · ₹50.00");
  await click("Groups");await click("Open group: Offline trip");await visible("Everyone is settled up.");
+ await click("Settings");await page.locator('[data-view="settings"]').waitFor();await visible("Offline access ready.");
 
  console.log("PASS "+engine+": onboarding, expense, responsive themes, offline reload, settlement and persistence");
 }finally{await browser.close()}

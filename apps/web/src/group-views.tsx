@@ -1,4 +1,5 @@
-import {useState,type FormEvent,type InputHTMLAttributes,type ReactNode} from "react";
+import {useState} from "react";
+import {Field,Money,Submit,capture} from "./fields.js";
 import type {Group,Snapshot} from "../../../packages/local-data/src/index.js";
 import {balances,simplify,type Expense,type Transfer} from "../../../packages/ledger/src/index.js";
 import {formatAmount as format} from "./presentation.js";
@@ -12,14 +13,6 @@ export type GroupActions={
  settle:(group:string,data:FormData)=>void;deleteEntry:(group:string,entry:string)=>void;
 };
 export type GroupScreen={snapshot:Snapshot;selected:string|null;editing:string|null;actions:GroupActions};
-function Field({label,...props}:InputHTMLAttributes<HTMLInputElement>&{label:string}){
- return <label>{label}<input type="text" autoComplete="off" maxLength={120} required {...props}/></label>;
-}
-function Money({label,...props}:InputHTMLAttributes<HTMLInputElement>&{label:string}){
- return <Field label={label} inputMode="decimal" {...props}/>;
-}
-function Submit({children}:{children:ReactNode}){return <button type="submit" className="primary">{children}</button>}
-function capture(e:FormEvent<HTMLFormElement>){e.preventDefault();return new FormData(e.currentTarget)}
 function GroupList({snapshot,actions}:GroupScreen){
  return <Panel title="Your groups">
   {snapshot.groups.map(g=><div className="group" key={g.id}><strong>{g.name}</strong><span className="muted">{g.people.length+" members · "+g.entries.length+" entries"}</span><button type="button" aria-label={"Open group: "+g.name} onClick={()=>actions.open(g.id)}>Open group</button></div>)}

@@ -15,8 +15,8 @@ legend{max-width:100%;overflow-wrap:anywhere}
 
 fieldset{margin:0;min-inline-size:0;max-inline-size:100%}legend{white-space:normal;max-inline-size:100%;font-size:1rem}
 
-/* The React-owned host does not introduce a new layout box. */
-.legacy-content{display:contents}.legacy-content>*{min-width:0;max-width:100%}
+/* Preserve the main grid for React settings sections. */
+.settings-screen{display:contents}.settings-screen>*{min-width:0;max-width:100%}
 
 .activity-list{list-style:none;margin:0;padding:0;display:grid;gap:1rem}.activity-list li{min-width:0;overflow-wrap:anywhere}
 
