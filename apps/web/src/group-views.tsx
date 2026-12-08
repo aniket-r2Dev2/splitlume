@@ -38,7 +38,7 @@ function ExpenseForm({group:g,edit,actions}:{group:Group;edit:Expense|undefined;
   <fieldset><legend>Amounts paid</legend><p className="muted">Payments must equal the total amount.</p>
    {g.people.map((p,i)=><Money key={p.id} label={"Paid by "+p.name} name={"payer-"+i} required={false} defaultValue={edit?decimal(edit.payers.find(a=>a.personId===p.id)?.amount??0):""}/>)}
   </fieldset>
-  <label>Split method<select name="mode" value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="equal">Equal split</option><option value="exact">Custom amounts</option></select></label>
+  <label><span id="split-method-label">Split method</span><select aria-labelledby="split-method-label" name="mode" value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="equal">Equal split</option><option value="exact">Custom amounts</option></select></label>
   <fieldset><legend>Participants and shares</legend>
    {g.people.map((p,i)=>{const show=mode==="exact"&&included[i];return <div className="share-fields" key={p.id}>
     <label className="check"><input type="checkbox" name={"include-"+i} checked={included[i]??false} onChange={e=>{const checked=e.currentTarget.checked;setIncluded(prev=>prev.map((v,index)=>index===i?checked:v))}}/>{"Include "+p.name}</label>
@@ -51,8 +51,8 @@ function ExpenseForm({group:g,edit,actions}:{group:Group;edit:Expense|undefined;
 }
 function SettlementForm({group:g,suggestion,actions}:{group:Group;suggestion:Transfer|undefined;actions:GroupActions}){
  return <form className="form" onSubmit={e=>actions.settle(g.id,capture(e))}>
-  <label>Paid by<select name="from" defaultValue={suggestion?.from??g.people[0]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-  <label>Paid to<select name="to" defaultValue={suggestion?.to??g.people[1]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+  <label><span id="settlement-from-label">Paid by</span><select aria-labelledby="settlement-from-label" name="from" defaultValue={suggestion?.from??g.people[0]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+  <label><span id="settlement-to-label">Paid to</span><select aria-labelledby="settlement-to-label" name="to" defaultValue={suggestion?.to??g.people[1]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
   <Money label="Settlement amount (₹)" name="amount" defaultValue={suggestion?decimal(suggestion.amount):""}/>
   <Submit>Record settlement</Submit>
  </form>;
