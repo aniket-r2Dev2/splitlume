@@ -4,10 +4,11 @@ import {Field,Submit,capture} from "./fields.js";
 import {text} from "./group-forms.js";
 import {Panel} from "./views.js";
 import {pwaStatus} from "./pwa.js";
+import {authCopy,passphraseMin,passphraseMax,type AuthActions} from "./auth-contract.js";
 
 export type SettingsActions={
  backup:()=>void;undo:()=>void;rename:(name:string)=>void;exportData:(format:"JSON"|"CSV")=>void;
- restore:(file:File|undefined,pass:string,overwrite:boolean)=>void;update:()=>void;persist:()=>void;
+ restore:AuthActions["restore"];update:()=>void;persist:()=>void;
  erase:(pass:string,confirmation:string)=>void;
 };
 export type SettingsScreen={snapshot:Snapshot;exists:boolean;actions:SettingsActions};
@@ -15,11 +16,11 @@ function subscribe(listener:()=>void){
  window.addEventListener("splitlume-pwa-status",listener);
  return ()=>window.removeEventListener("splitlume-pwa-status",listener);
 }
-function clearSecret(form:HTMLFormElement,name:string){
+export function clearSecret(form:HTMLFormElement,name:string){
  const field=form.elements.namedItem(name);
  if(field instanceof HTMLInputElement)field.value="";
 }
-function RestoreForm({exists,restore}:{exists:boolean;restore:SettingsActions["restore"]}){
+export function RestoreForm({exists,restore}:{exists:boolean;restore:SettingsActions["restore"]}){
  function submit(e:FormEvent<HTMLFormElement>){
   const form=e.currentTarget;
   const data=capture(e);
@@ -29,12 +30,12 @@ function RestoreForm({exists,restore}:{exists:boolean;restore:SettingsActions["r
   restore(selected instanceof File&&selected.name?selected:undefined,pass,exists&&data.has("overwrite"));
  }
  return <form className="form" onSubmit={submit}>
-  <h2>Restore encrypted backup</h2>
-  <p className="muted">Restoring replaces existing data, including undo history. Keep an independent backup first.</p>
-  <Field label="Encrypted backup file" name="file" type="file" accept=".json,application/json"/>
-  <Field label="Backup passphrase" name="passphrase" type="password" autoComplete="current-password" minLength={12} maxLength={1024}/>
-  {exists&&<label className="check"><input type="checkbox" name="overwrite" required/>Replace existing local data</label>}
-  <Submit>Restore backup</Submit>
+  <h2>{authCopy.restoreTitle}</h2>
+  <p className="muted">{authCopy.restoreNotice}</p>
+  <Field label="Encrypted backup file" name="file" type="file" accept={authCopy.backupAccept}/>
+  <Field label="Backup passphrase" name="passphrase" type="password" autoComplete="current-password" minLength={passphraseMin} maxLength={passphraseMax}/>
+  {exists&&<label className="check"><input type="checkbox" name="overwrite" required/>{authCopy.restoreConsent}</label>}
+  <Submit>{authCopy.restoreSubmit}</Submit>
  </form>;
 }
 export function Settings({snapshot,exists,actions}:SettingsScreen){
