@@ -18,8 +18,16 @@ try{
  await page.locator('[data-view="overview"]').waitFor();await visible("No balances yet. Create a group to begin.");
  await click("Activity");await visible("No recorded entries yet.");
  await click("Groups");await fill("Group name","Offline trip");await click("Create group");
+ await page.locator('[data-view="groups"]').waitFor();
  await click("Open group: Offline trip");await fill("Participant name","Alex");await click("Add participant");await page.getByLabel("Include Alex",{exact:true}).waitFor();
+ await fill("Participant name","Unused");await click("Add participant");await page.getByLabel("Include Unused",{exact:true}).waitFor();
+ page.once("dialog",dialog=>dialog.accept());await click("Remove Unused");await page.getByLabel("Include Unused",{exact:true}).waitFor({state:"detached"});
+ await page.getByLabel("Split method",{exact:true}).selectOption("exact");await page.getByLabel("Share for Alex",{exact:true}).waitFor();
+ await page.getByLabel("Include Alex",{exact:true}).uncheck();await page.getByLabel("Share for Alex",{exact:true}).waitFor({state:"hidden"});
+ await page.getByLabel("Include Alex",{exact:true}).check();await page.getByLabel("Share for Alex",{exact:true}).waitFor();
+ await page.getByLabel("Split method",{exact:true}).selectOption("equal");await page.getByLabel("Share for Alex",{exact:true}).waitFor({state:"hidden"});
  await fill("Description","Dinner");await fill("Total amount (₹)","100.00");await fill("Paid by Browser owner","100.00");await click("Add expense");await visible("Alex pays Browser owner: ₹50.00");
+ assert.equal(await page.getByRole("button",{name:"Remove Alex",exact:true}).count(),0);
  for(const width of [320,390,768,1440]){
   await page.setViewportSize({width,height:900});
   const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("main *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right})).slice(0,15)}));
