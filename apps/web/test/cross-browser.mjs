@@ -14,8 +14,23 @@ const fill=async (name,value)=>page.getByLabel(name,{exact:true}).fill(value);
 const visible=async text=>page.getByText(text,{exact:true}).first().waitFor();
 try{
  await page.goto(url);await heading("Create your local profile");
+ assert.equal(await page.locator("#main").getAttribute("data-renderer"),"native");
+ assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(e=>/\/modules\/chunks\/shell-/.test(e.name))),false,"Cold authentication must not load the React shell");
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Cold authentication overflow at "+width);
+ }
+ await page.setViewportSize({width:390,height:844});
  await fill("Your name","Browser owner");await fill("Passphrase",pass);await click("Create profile");await heading("Overview");
  await page.locator('[data-view="overview"]').waitFor();await visible("No balances yet. Create a group to begin.");
+ await click("Lock vault");await heading("Welcome back");
+ assert.equal(await page.locator("#main").getAttribute("data-renderer"),"react");
+ assert.equal(await page.getByLabel("Passphrase",{exact:true}).inputValue(),"");
+ await fill("Passphrase","incorrect test passphrase");await click("Unlock");
+ await visible("Cannot unlock. Check your passphrase and try again.");
+ assert.equal(await page.getByLabel("Passphrase",{exact:true}).inputValue(),"");
+ assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute("role")),"alert");
+ await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
  await click("Activity");await visible("No recorded entries yet.");
  await click("Groups");await fill("Group name","Offline trip");await click("Create group");
  await page.locator('[data-view="groups"]').waitFor();
@@ -53,7 +68,7 @@ try{
  assert.equal(await page.getByLabel("Current passphrase",{exact:true}).inputValue(),"");
  await page.getByLabel("Encrypted backup file",{exact:true}).setInputFiles(backupPath);
  await fill("Backup passphrase",pass);await page.getByLabel("Replace existing local data",{exact:true}).check();await click("Restore backup");
- await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("Welcome, Browser owner");await visible("You are owed: ₹50.00");
+ await heading("Welcome back");assert.equal(await page.locator("#main").getAttribute("data-renderer"),"react");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("Welcome, Browser owner");await visible("You are owed: ₹50.00");
  // Stop the origin itself: WebKit's emulated offline navigation can fail before
  // service-worker fetch dispatch. Verify the real outage independently.
  const serverPid=Number(process.env.SPLITLUME_TEST_SERVER_PID);
@@ -68,7 +83,7 @@ try{
  }
  assert.ok(unreachable,"Origin must be unreachable during offline assertions");
  console.log("Origin unreachable; testing cached reload in "+engine);
- await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
+ await page.reload();await heading("Welcome back");assert.equal(await page.locator("#main").getAttribute("data-renderer"),"native");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
  await click("Groups");await click("Open group: Offline trip");await visible("Alex pays Browser owner: ₹50.00");
  await fill("Settlement amount (₹)","50.00");await click("Record settlement");await visible("Everyone is settled up.");
  await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
