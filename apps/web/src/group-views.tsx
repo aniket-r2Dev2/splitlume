@@ -1,0 +1,94 @@
+import {useState,type FormEvent,type InputHTMLAttributes,type ReactNode} from "react";
+import type {Group,Snapshot} from "../../../packages/local-data/src/index.js";
+import {balances,simplify,type Expense,type Transfer} from "../../../packages/ledger/src/index.js";
+import {formatAmount as format} from "./presentation.js";
+import {decimal,today,text,removable} from "./group-forms.js";
+import {Panel} from "./views.js";
+
+export type GroupActions={
+ open:(id:string)=>void;back:()=>void;create:(name:string)=>void;add:(id:string,name:string)=>void;
+ remove:(id:string,person:string)=>void;edit:(id:string|null)=>void;
+ save:(group:string,entry:string|null,data:FormData)=>void;
+ settle:(group:string,data:FormData)=>void;deleteEntry:(group:string,entry:string)=>void;
+};
+export type GroupScreen={snapshot:Snapshot;selected:string|null;editing:string|null;actions:GroupActions};
+function Field({label,...props}:InputHTMLAttributes<HTMLInputElement>&{label:string}){
+ return <label>{label}<input type="text" autoComplete="off" maxLength={120} required {...props}/></label>;
+}
+function Money({label,...props}:InputHTMLAttributes<HTMLInputElement>&{label:string}){
+ return <Field label={label} inputMode="decimal" {...props}/>;
+}
+function Submit({children}:{children:ReactNode}){return <button type="submit" className="primary">{children}</button>}
+function capture(e:FormEvent<HTMLFormElement>){e.preventDefault();return new FormData(e.currentTarget)}
+function GroupList({snapshot,actions}:GroupScreen){
+ return <Panel title="Your groups">
+  {snapshot.groups.map(g=><div className="group" key={g.id}><strong>{g.name}</strong><span className="muted">{g.people.length+" members · "+g.entries.length+" entries"}</span><button type="button" aria-label={"Open group: "+g.name} onClick={()=>actions.open(g.id)}>Open group</button></div>)}
+  {!snapshot.groups.length&&<p className="muted">No groups yet.</p>}
+  <form className="form" onSubmit={e=>actions.create(text(capture(e),"name").trim())}><Field label="Group name" name="name"/><Submit>Create group</Submit></form>
+ </Panel>;
+}
+function ExpenseForm({group:g,edit,actions}:{group:Group;edit:Expense|undefined;actions:GroupActions}){
+ const [mode,setMode]=useState(edit?"exact":"equal");
+ const [included,setIncluded]=useState(()=>g.people.map(p=>edit?edit.shares.some(a=>a.personId===p.id):true));
+ return <form className="panel" onSubmit={e=>actions.save(g.id,edit?.id??null,capture(e))}>
+  <h2>{edit?"Edit expense":"Add expense"}</h2>
+  <Field label="Description" id="expense-description" name="description" defaultValue={edit?.description??""}/>
+  <Field label="Expense date" name="date" type="date" defaultValue={edit?.date??today()}/>
+  <Money label="Total amount (₹)" name="total" defaultValue={edit?decimal(edit.amount):""}/>
+  <fieldset><legend>Amounts paid</legend><p className="muted">Payments must equal the total amount.</p>
+   {g.people.map((p,i)=><Money key={p.id} label={"Paid by "+p.name} name={"payer-"+i} required={false} defaultValue={edit?decimal(edit.payers.find(a=>a.personId===p.id)?.amount??0):""}/>)}
+  </fieldset>
+  <label><span id="split-method-label">Split method</span><select aria-labelledby="split-method-label" name="mode" value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="equal">Equal split</option><option value="exact">Custom amounts</option></select></label>
+  <fieldset><legend>Participants and shares</legend>
+   {g.people.map((p,i)=>{const show=mode==="exact"&&included[i];return <div className="share-fields" key={p.id}>
+    <label className="check"><input type="checkbox" name={"include-"+i} checked={included[i]??false} onChange={e=>{const checked=e.currentTarget.checked;setIncluded(prev=>prev.map((v,index)=>index===i?checked:v))}}/>{"Include "+p.name}</label>
+    <div hidden={!show}><Money label={"Share for "+p.name} name={"share-"+i} disabled={!show} required={!!show} defaultValue={edit?decimal(edit.shares.find(a=>a.personId===p.id)?.amount??0):""}/></div>
+   </div>})}
+  </fieldset>
+  <Submit>{edit?"Save expense":"Add expense"}</Submit>
+  {edit&&<button type="button" onClick={()=>actions.edit(null)}>Cancel edit</button>}
+ </form>;
+}
+function SettlementForm({group:g,suggestion,actions}:{group:Group;suggestion:Transfer|undefined;actions:GroupActions}){
+ return <form className="form" onSubmit={e=>actions.settle(g.id,capture(e))}>
+  <label><span id="settlement-from-label">Paid by</span><select aria-labelledby="settlement-from-label" name="from" defaultValue={suggestion?.from??g.people[0]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+  <label><span id="settlement-to-label">Paid to</span><select aria-labelledby="settlement-to-label" name="to" defaultValue={suggestion?.to??g.people[1]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+  <Money label="Settlement amount (₹)" name="amount" defaultValue={suggestion?decimal(suggestion.amount):""}/>
+  <Submit>Record settlement</Submit>
+ </form>;
+}
+function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScreen){
+ const current=balances(g.people.map(p=>p.id),g.entries);
+ const suggestions=simplify(current);
+ const byName=(id:string)=>g.people.find(p=>p.id===id)?.name??"Unknown participant";
+ const edit=g.entries.find((e):e is Expense=>e.id===editing&&e.kind==="expense");
+ return <>
+  <button type="button" onClick={actions.back}>Back to groups</button><h2>{g.name}</h2>
+  <Panel title="Participants">
+   {g.people.map(p=><div className="group" key={p.id}><span>{p.name+(p.id===snapshot.profile.id?" (you)":"")}</span><strong>{format(BigInt(current.get(p.id)??0),g.currency)}</strong>
+    {removable(g,snapshot.profile.id,p.id)&&<button type="button" onClick={()=>actions.remove(g.id,p.id)}>{"Remove "+p.name}</button>}</div>)}
+   <form className="form" onSubmit={e=>actions.add(g.id,text(capture(e),"name").trim())}><Field name="name" label="Participant name"/><Submit>Add participant</Submit></form>
+  </Panel>
+  {g.currency!=="INR"?<p className="notice">Expense entry is currently available for INR groups only.</p>:<>
+   <ExpenseForm group={g} edit={edit} actions={actions}/>
+   <Panel title="Suggested repayments">
+    {!suggestions.length&&<p className="muted">Everyone is settled up.</p>}
+    {suggestions.map(t=><p key={JSON.stringify([t.from,t.to])}>{byName(t.from)+" pays "+byName(t.to)+": "+format(BigInt(t.amount),g.currency)}</p>)}
+    {g.people.length>=2&&<SettlementForm group={g} suggestion={suggestions[0]} actions={actions}/>}
+   </Panel>
+   <Panel title="Group entries">
+    {!g.entries.length&&<p className="muted">No entries yet.</p>}
+    {g.entries.map(e=><div className="entry" key={e.id}>
+     <strong>{e.kind==="expense"?e.description??"Expense":"Settlement"}</strong><p>{format(BigInt(e.amount),g.currency)}</p>
+     {e.kind==="expense"?<>{e.date&&<small>{e.date}</small>}<small>{"Paid: "+e.payers.map(a=>byName(a.personId)+" "+format(BigInt(a.amount),g.currency)).join(", ")}</small><small>{"Shares: "+e.shares.map(a=>byName(a.personId)+" "+format(BigInt(a.amount),g.currency)).join(", ")}</small>
+      <button type="button" aria-label={"Edit expense: "+(e.description??"Expense")} onClick={()=>actions.edit(e.id)}>Edit expense</button></>:<small>{byName(e.from)+" paid "+byName(e.to)}</small>}
+     <button type="button" aria-label={"Delete entry: "+(e.kind==="expense"?e.description??"Expense":"Settlement")} onClick={()=>actions.deleteEntry(g.id,e.id)}>Delete entry</button>
+    </div>)}
+   </Panel>
+  </>}
+ </>;
+}
+export function Groups(props:GroupScreen){
+ const group=props.snapshot.groups.find(g=>g.id===props.selected);
+ return <div className="group-screen" data-view="groups">{group?<GroupDetail {...props} group={group}/>:<GroupList {...props}/>}</div>;
+}
