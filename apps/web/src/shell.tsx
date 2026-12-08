@@ -1,6 +1,8 @@
 import {useLayoutEffect,useRef} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {flushSync} from "react-dom";
+import type {Snapshot} from "../../../packages/local-data/src/index.js";
+import {Overview,Activity} from "./views.js";
 
 export const tabs=["Overview","Groups","Activity","Settings"] as const;
 export type Tab=(typeof tabs)[number];
@@ -22,14 +24,15 @@ function LegacyContent({content}:{content:HTMLElement|DocumentFragment}){
  },[content]);
  return <div className="legacy-content" ref={host}/>;
 }
-type ShellProps={page:Tab;message:string;content:DocumentFragment;onNavigate:(tab:Tab)=>void;onLock:()=>void};
+export type ScreenContent={kind:"overview"|"activity";snapshot:Snapshot}|{kind:"legacy";fragment:DocumentFragment};
+type ShellProps={page:Tab;message:string;content:ScreenContent;onNavigate:(tab:Tab)=>void;onLock:()=>void};
 function Shell({page,message,content,onNavigate,onLock}:ShellProps){
  return <div className="shell" data-renderer="react">
   <aside><Brand/><Navigation page={page} onNavigate={onNavigate}/></aside>
   <main id="main" tabIndex={-1}>
    <header className="top"><h1>{page}</h1><button type="button" onClick={onLock}>Lock vault</button></header>
    <p className="error" role="alert" tabIndex={-1}>{message}</p>
-   <LegacyContent content={content}/>
+   {content.kind==="legacy"?<LegacyContent content={content.fragment}/>:content.kind==="overview"?<Overview snapshot={content.snapshot}/>:<Activity snapshot={content.snapshot}/>}
   </main>
  </div>;
 }
