@@ -6,6 +6,7 @@ import { startPwa, checkPwaUpdate } from "./pwa.js";
 import type { Tab, ScreenContent } from "./shell.js";
 import type {GroupActions} from "./group-views.js";
 import type {SettingsActions} from "./settings-view.js";
+import {authCopy,passphraseMin,passphraseMax,type AuthActions} from "./auth-contract.js";
 import {expenseFromForm,settlementFromForm,removable} from "./group-forms.js";
 const root=document.querySelector<HTMLDivElement>("#app")!;
 let shell:typeof import("./shell.js")|undefined;
@@ -23,7 +24,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag:K, text="",cls=""):HTMLEl
   const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;
 }
 function brand(){const b=el("div","","brand");const img=el("img");img.src="./brand.svg";img.alt="";b.append(img,el("span","splitlume"));return b}
-function field(label:string,type:string,autocomplete:string){const l=el("label",label);const i=el("input");i.type=type;i.required=true;i.setAttribute("autocomplete",autocomplete);i.maxLength=type==="password"?1024:120;l.append(i);return {l,i}}
+function field(label:string,type:string,autocomplete:string){const l=el("label",label);const i=el("input");i.type=type;i.required=true;i.setAttribute("autocomplete",autocomplete);i.maxLength=type==="password"?passphraseMax:120;l.append(i);return {l,i}}
 function errorBox(){const n=el("p",message,"error");n.setAttribute("role","alert");n.tabIndex=-1;return n}
 function focusMain(){document.querySelector<HTMLElement>("#main")?.focus()}
 function navigate(){render();focusMain()}
@@ -33,14 +34,16 @@ async function run(action:()=>Promise<void>,failure="Operation failed. Please tr
  finally{busy=false;root.removeAttribute("aria-busy");try{exists=(await store.read())!==null}catch{/* keep last known state */}render();if(message)root.querySelector<HTMLElement>("[role=alert]")?.focus();else focusMain()}
 }
 function auth(){
- const main=el("main","","auth");main.id="main";main.tabIndex=-1;
- const panel=el("section","","panel");panel.append(brand(),el("h1",exists?"Welcome back":"Create your local profile"),el("p",exists?"Unlock your encrypted data on this device.":"Split expenses. Keep life simple.","muted"));
- const form=el("form","","form");const name=field("Your name","text","name");const pass=field("Passphrase","password",exists?"current-password":"new-password");pass.i.minLength=12;
+ if(shell){shell.mountAuth({exists,message,actions:authActions});return}
+ // The first locked screen is deliberately native: React is fetched only on authentication.
+ const main=el("main","","auth");main.id="main";main.tabIndex=-1;main.dataset.renderer="native";
+ const panel=el("section","","panel");panel.append(brand(),el("h1",authCopy.title(exists)),el("p",authCopy.subtitle(exists),"muted"));
+ const form=el("form","","form");const name=field("Your name","text","name");const pass=field("Passphrase","password",exists?"current-password":"new-password");pass.i.minLength=passphraseMin;
  if(!exists)form.append(name.l);form.append(pass.l);
- const submit=el("button",exists?"Unlock":"Create profile","primary");submit.type="submit";form.append(submit);
+ const submit=el("button",authCopy.submit(exists),"primary");submit.type="submit";form.append(submit);
  form.addEventListener("submit",e=>{e.preventDefault();const secret=pass.i.value;const display=name.i.value.trim();pass.i.value="";
-  void run(async()=>{await ensureShell();if(exists)await repo.unlock(secret);else {await repo.create(secret,display);exists=true}page="Overview"},exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase.");});
- panel.append(form,errorBox(),el("p","Your data is encrypted on this device. No online account is required. Keep your passphrase and encrypted backups safe; there is no remote recovery.","hint muted"));panel.append(restoreForm());main.append(panel);mountLegacy(main);
+  authActions.authenticate(display,secret);});
+ panel.append(form,errorBox(),el("p",authCopy.privacy,"hint muted"));panel.append(restoreForm());main.append(panel);mountLegacy(main);
 }
 function updateGroup(groupId:string,edit:(g:Group)=>void){return repo.change(d=>{const g=d.groups.find(g=>g.id===groupId);if(!g)throw Error("Group missing");edit(g)})}
 const saveFailure="Could not save. Check amounts, participants and exact totals, then try again.";
@@ -60,12 +63,12 @@ function download(name:string,raw:string,type:string){
  const url=URL.createObjectURL(new Blob([raw],{type}));const a=el("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function restoreForm(){
- const form=el("form","","form");form.append(el("h2","Restore encrypted backup"),el("p","Restoring replaces existing data, including undo history. Keep an independent backup first.","muted"));
- const file=field("Encrypted backup file","file","off");file.i.accept=".json,application/json";
- const secret=field("Backup passphrase","password","current-password");secret.i.minLength=12;
+ const form=el("form","","form");form.append(el("h2",authCopy.restoreTitle),el("p",authCopy.restoreNotice,"muted"));
+ const file=field("Encrypted backup file","file","off");file.i.accept=authCopy.backupAccept;
+ const secret=field("Backup passphrase","password","current-password");secret.i.minLength=passphraseMin;
  form.append(file.l,secret.l);
- const consent=el("input");consent.type="checkbox";const label=el("label","Replace existing local data","check");label.prepend(consent);if(exists){consent.required=true;form.append(label)}
- const b=el("button","Restore backup","primary");b.type="submit";form.append(b);
+ const consent=el("input");consent.type="checkbox";const label=el("label",authCopy.restoreConsent,"check");label.prepend(consent);if(exists){consent.required=true;form.append(label)}
+ const b=el("button",authCopy.restoreSubmit,"primary");b.type="submit";form.append(b);
  form.addEventListener("submit",e=>{
   e.preventDefault();const selected=file.i.files?.[0];const pass=secret.i.value;secret.i.value="";
   const overwrite=exists&&consent.checked;
@@ -89,6 +92,14 @@ const settingsActions:SettingsActions={
  erase:(pass,confirmation)=>void run(async()=>{
   if(confirmation!=="DELETE")throw Error("Confirmation required");await repo.erase(pass);exists=false;page="Overview";message="Local vault deleted.";
  },"Deletion failed. Check your passphrase and type DELETE exactly.")
+};
+const authActions:AuthActions={
+ authenticate:(name,pass)=>void run(async()=>{
+  await ensureShell();
+  if(exists)await repo.unlock(pass);else{await repo.create(pass,name);exists=true}
+  page="Overview";
+ },exists?"Cannot unlock. Check your passphrase and try again.":"Could not create profile. Use a valid name and passphrase."),
+ restore:settingsActions.restore
 };
 function render(){
  if(!repo.unlocked){selectedGroup=null;editing=null;auth();return}
