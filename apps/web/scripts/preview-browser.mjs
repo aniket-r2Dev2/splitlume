@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {chromium} from "playwright";
+import {previewOrigin} from "./preview-target.mjs";
+import {smoke} from "./preview-smoke.mjs";
+import {digest} from "./release-manifest.mjs";
+
+const url=previewOrigin(process.argv[2]);
+const manifest=JSON.parse(await readFile(process.argv[3],"utf8"));
+assert.equal(manifest.revision,process.argv[4],"Preview must match the selected revision");
+await smoke(url,manifest);
+const browser=await chromium.launch();
+try{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"allow",colorScheme:"light"});
+ const page=await context.newPage();
+ const external=[];
+ context.on("request",req=>{if(/^https?:/.test(req.url())&&new URL(req.url()).origin!==new URL(url).origin)external.push(req.url())});
+ const pass="disposable preview smoke passphrase";
+ const heading=name=>page.getByRole("heading",{name,exact:true,level:1}).waitFor();
+ const click=name=>page.getByRole("button",{name,exact:true}).click();
+ const fill=(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
+ const visible=text=>page.getByText(text,{exact:true}).first().waitFor();
+ await page.goto(url+"index.html");await heading("Create your local profile");assert.equal(page.url(),url);
+ await fill("Your name","Preview owner");await fill("Passphrase",pass);await click("Create profile");await heading("Overview");
+ await click("Groups");await fill("Group name","Preview trip");await click("Create group");await click("Open group: Preview trip");
+ await fill("Participant name","Alex");await click("Add participant");await page.getByLabel("Include Alex",{exact:true}).waitFor();
+ await fill("Description","Preview dinner");await fill("Total amount (₹)","100.00");await fill("Paid by Preview owner","100.00");await click("Add expense");await visible("Alex pays Preview owner: ₹50.00");
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});
+ const cached=await page.evaluate(async()=>{
+  const names=(await caches.keys()).filter(n=>n.startsWith("splitlume-shell:"));
+  if(names.length!==1)throw Error("Expected exactly one release cache");
+  const cache=await caches.open(names[0]);const files=[];
+  for(const req of await cache.keys()){
+   const response=await cache.match(req);
+   const bytes=await response.arrayBuffer();
+   const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+   files.push({path:new URL(req.url).pathname,bytes:bytes.byteLength,sha256:[...hash].map(n=>n.toString(16).padStart(2,"0")).join("")});
+  }return files;
+ });
+ const expected=manifest.files.filter(f=>f.path!=="_headers"&&f.path!=="sw.js").map(f=>({...f,path:f.path==="index.html"?"/":"/"+f.path}));
+ const sorted=files=>files.sort((a,b)=>a.path.localeCompare(b.path));
+ assert.deepEqual(sorted(cached),sorted(expected),"Active cache differs from tested static assets");
+ await context.setOffline(true);
+ const unreachable=await page.evaluate(async()=>{try{await fetch("./uncached-preview-probe?"+Date.now(),{cache:"no-store"});return false}catch{return true}});
+ assert.ok(unreachable,"Offline network probe must fail");
+ await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("You are owed: ₹50.00");
+ await click("Groups");await click("Open group: Preview trip");await fill("Settlement amount (₹)","50.00");await click("Record settlement");await visible("Everyone is settled up.");
+ await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("You are owed: ₹0.00");
+ await click("Activity");await visible("Preview trip · Preview dinner · ₹100.00");await visible("Preview trip · Settlement · ₹50.00");
+ await context.setOffline(false);
+ await click("Settings");const download=page.waitForEvent("download");await click("Download encrypted backup");
+ const backup=await download;const path=await backup.path();assert.ok(path);const raw=await readFile(path,"utf8");
+ assert.ok(!raw.includes("Preview dinner")&&!raw.includes(pass),"Backup must not expose test secrets");
+ assert.equal(digest(Buffer.from(raw)).length,64);
+ await fill("Current passphrase",pass);await fill("Type DELETE to confirm","DELETE");await click("Delete local data");await heading("Create your local profile");
+ await page.getByLabel("Encrypted backup file",{exact:true}).setInputFiles(path);await fill("Backup passphrase",pass);await click("Restore backup");await heading("Welcome back");
+ await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("You are owed: ₹0.00");
+ await click("Activity");await visible("Preview trip · Settlement · ₹50.00");
+ assert.deepEqual(external,[],"Unexpected external browser request");
+ await context.close();
+ await smoke(url,manifest);
+ console.log("PASS: verified preview canonical navigation, exact offline cache, encrypted backup, delete/restore, offline settlement and persistence");
+}finally{await browser.close()}
