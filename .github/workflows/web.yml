@@ -51,11 +51,23 @@ jobs:
             exit "$status"
           }
           trap cleanup EXIT
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           chrome=$(command -v google-chrome || command -v chromium)
-          "$chrome" --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-port=9222 --user-data-dir="$profile" http://127.0.0.1:8765/index.html > /tmp/splitlume-chrome.log 2>&1 &
+          "$chrome" --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-port=9222 --user-data-dir="$profile" http://127.0.0.1:8765/ > /tmp/splitlume-chrome.log 2>&1 &
           browser=$!
+          node scripts/release-manifest.mjs write "$GITHUB_SHA"
+          node scripts/preview-smoke.mjs http://127.0.0.1:8765/ release-manifest.json
           node test/browser-check.mjs
+      - name: Verify tested release bytes and publish artifact
+        run: node scripts/release-manifest.mjs verify "$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: splitlume-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            apps/web/dist/
+            apps/web/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
   cross-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -86,7 +98,7 @@ jobs:
           python3 test/serve.py > /tmp/splitlume-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           SPLITLUME_TEST_SERVER_PID="$server" node test/cross-browser.mjs ${{ matrix.browser }}
   quality-audits:
     runs-on: ubuntu-24.04
@@ -114,12 +126,12 @@ jobs:
           python3 test/serve.py > /tmp/splitlume-audit-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/index.html >/dev/null && break; sleep 1; done
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           node test/audit.mjs
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
           for mode in mobile desktop; do
             args=()
             if [ "$mode" = desktop ]; then args+=(--preset=desktop); fi
-            ./node_modules/.bin/lighthouse http://127.0.0.1:8765/index.html --only-categories=performance,accessibility --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --output=json --output-path="/tmp/splitlume-lighthouse-$mode.json" "${args[@]}"
+            ./node_modules/.bin/lighthouse http://127.0.0.1:8765/ --only-categories=performance,accessibility --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --output=json --output-path="/tmp/splitlume-lighthouse-$mode.json" "${args[@]}"
             node test/lighthouse-gate.mjs "/tmp/splitlume-lighthouse-$mode.json" "$mode"
           done
