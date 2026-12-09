@@ -1,0 +1,65 @@
+name: Verify Pages preview
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full validated main commit SHA
+        required: true
+        type: string
+      web_run_id:
+        description: Successful Web application main push run ID
+        required: true
+        type: string
+      preview_url:
+        description: Unique HTTPS Pages deployment URL (not branch alias)
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  checks: read
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Verify main revision evidence and download tested artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ inputs.revision }}
+          RUN_ID: ${{ inputs.web_run_id }}
+          PREVIEW_URL: ${{ inputs.preview_url }}
+        run: |
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$PREVIEW_URL" =~ ^https://[a-f0-9]{8}\.[a-z0-9-]+\.pages\.dev/?$ ]]
+          evidence="$RUNNER_TEMP/splitlume-evidence"
+          mkdir -p "$evidence"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$evidence/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?per_page=100" > "$evidence/checks.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REVISION&event=push&per_page=100" > "$evidence/workflows.json"
+          artifact=$(node apps/web/scripts/preview-evidence.mjs "$REVISION" "$RUN_ID" "$evidence")
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "$RUNNER_TEMP/splitlume-release"
+          (cd "$RUNNER_TEMP/splitlume-release" && node "$GITHUB_WORKSPACE/apps/web/scripts/release-manifest.mjs" verify "$REVISION")
+      - name: Install locked browser tooling
+        working-directory: apps/web
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Validate isolated hosted preview
+        working-directory: apps/web
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          node scripts/preview-browser.mjs "$PREVIEW_URL" "$RUNNER_TEMP/splitlume-release/release-manifest.json" "$REVISION"
+          printf 'Verified hosted preview for revision `%s`\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+          printf '\nAutomated Chromium check only; physical device, assistive technology and rollback evidence remain manual.\n' >> "$GITHUB_STEP_SUMMARY"
