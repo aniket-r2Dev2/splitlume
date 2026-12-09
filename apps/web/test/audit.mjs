@@ -5,7 +5,7 @@ const require=createRequire(import.meta.url);
 const browser=await chromium.launch();
 const context=await browser.newContext({viewport:{width:390,height:844},bypassCSP:true});
 const page=await context.newPage();
-const url="http://127.0.0.1:8765/index.html";
+const url="http://127.0.0.1:8765/";
 const pass="quality audit test passphrase";
 const click=async name=>page.getByRole("button",{name,exact:true}).click();
 const fill=async(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
