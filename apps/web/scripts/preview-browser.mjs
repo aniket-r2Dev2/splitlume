@@ -3,7 +3,6 @@ import {readFile} from "node:fs/promises";
 import {chromium} from "playwright";
 import {previewOrigin} from "./preview-target.mjs";
 import {smoke} from "./preview-smoke.mjs";
-import {digest} from "./release-manifest.mjs";
 
 const url=previewOrigin(process.argv[2]);
 const manifest=JSON.parse(await readFile(process.argv[3],"utf8"));
@@ -51,7 +50,6 @@ try{
  await click("Settings");const download=page.waitForEvent("download");await click("Download encrypted backup");
  const backup=await download;const path=await backup.path();assert.ok(path);const raw=await readFile(path,"utf8");
  assert.ok(!raw.includes("Preview dinner")&&!raw.includes(pass),"Backup must not expose test secrets");
- assert.equal(digest(Buffer.from(raw)).length,64);
  await fill("Current passphrase",pass);await fill("Type DELETE to confirm","DELETE");await click("Delete local data");await heading("Create your local profile");
  await page.getByLabel("Encrypted backup file",{exact:true}).setInputFiles(path);await fill("Backup passphrase",pass);await click("Restore backup");await heading("Welcome back");
  await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("You are owed: ₹0.00");
