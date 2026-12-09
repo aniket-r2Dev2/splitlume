@@ -2,7 +2,7 @@
 const scope = new URL(self.registration.scope);
 const prefix = "splitlume-shell:" + scope.pathname + ":";
 const cacheName = prefix + RELEASE;
-const assets = new Map(ASSETS.map(path => [new URL(path,scope).href,path]));
+const assets = new Map(ASSETS.map(path => [new URL(path==="index.html"?"./":path,scope).href,path]));
 self.addEventListener("install", event => {
   event.waitUntil((async()=>{
     const cache=await caches.open(cacheName);
@@ -27,7 +27,7 @@ self.addEventListener("fetch",event=>{
   const url=new URL(req.url);
   if(url.origin!==scope.origin)return;
   const navigation=req.mode==="navigate"&&(url.pathname===scope.pathname||url.pathname===new URL("index.html",scope).pathname);
-  const key=navigation?new URL("index.html",scope).href:url.href;
+  const key=navigation?scope.href:url.href;
   if(!assets.has(key))return;
   event.respondWith((async()=>{
     const cache=await caches.open(cacheName);

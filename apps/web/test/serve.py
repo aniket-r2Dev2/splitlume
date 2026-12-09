@@ -20,6 +20,13 @@ for line in (ROOT / "_headers").read_text().splitlines():
 
 class Handler(SimpleHTTPRequestHandler):
     def send_head(self):
+        # Pages canonicalizes index.html to the directory URL.
+        if urlsplit(self.path).path == "/index.html":
+            self.send_response(308)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
         # Match a production static host's negotiated compression. Hashes in
         # the offline manifest still refer to the decoded asset bytes.
         path = Path(self.translate_path(self.path))

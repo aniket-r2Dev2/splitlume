@@ -20,6 +20,7 @@ let page:Tab="Overview";
 let selectedGroup:string|null=null;
 let editing:string|null=null;
 let message="";
+let lockPoll:ReturnType<typeof setInterval>|undefined;
 function el<K extends keyof HTMLElementTagNameMap>(tag:K, text="",cls=""):HTMLElementTagNameMap[K]{
   const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;
 }
@@ -102,7 +103,9 @@ const authActions:AuthActions={
  restore:settingsActions.restore
 };
 function render(){
- if(!repo.unlocked){selectedGroup=null;editing=null;auth();return}
+ if(!repo.unlocked){clearInterval(lockPoll);lockPoll=undefined;selectedGroup=null;editing=null;auth();return}
+ // Only authenticated screens need idle-lock polling. Cold and locked screens do no periodic DOM work.
+ lockPoll??=setInterval(()=>{if(!repo.unlocked&&!busy){message="Vault locked after inactivity.";navigate()}},250);
  const s=repo.current();
  let content:ScreenContent;
  if(page==="Overview")content={kind:"overview",snapshot:s};
@@ -116,8 +119,6 @@ async function start(){
  try{
  store=await IndexedDbStore.connect();repo=new LocalRepository(store);exists=(await store.read())!==null;render();
  for(const event of ["pointerdown","keydown"])document.addEventListener(event,()=>repo.touch(),{passive:true});
- // Poll only the lock flag: reading a snapshot would extend idle time.
- setInterval(()=>{if(!repo.unlocked&&root.querySelector(".shell")&&!busy){message="Vault locked after inactivity.";navigate()}},250);
  window.addEventListener("pagehide",()=>repo.lock());
  window.addEventListener("pageshow",e=>{if(e.persisted){repo.lock();render()}});
  }catch{const main=el("main");main.id="main";main.tabIndex=-1;main.append(el("h1","Storage unavailable"),el("p","Use a supported browser on HTTPS or localhost with local storage enabled."));mountLegacy(main)}

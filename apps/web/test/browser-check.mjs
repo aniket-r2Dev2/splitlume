@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 const deadline=Date.now()+60000;
 let target;
-while(Date.now()<deadline){try{target=(await (await fetch("http://127.0.0.1:9222/json/list")).json()).find(p=>p.type==="page"&&p.url.includes("/index.html"));if(target)break}catch{}await sleep(200)}
+while(Date.now()<deadline){try{target=(await (await fetch("http://127.0.0.1:9222/json/list")).json()).find(p=>p.type==="page"&&p.url==="http://127.0.0.1:8765/");if(target)break}catch{}await sleep(200)}
 assert.ok(target,"Browser page missing");
 const ws=new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve,reject)=>{ws.addEventListener("open",resolve,{once:true});ws.addEventListener("error",reject,{once:true})});
@@ -127,8 +127,8 @@ try{
 
  await until("!!navigator.serviceWorker.controller");
  const cached=(await cmd("Runtime.evaluate",{expression:"(async()=>{const keys=await caches.keys();const cache=await caches.open(keys.find(k=>k.startsWith('splitlume-shell:')));return (await cache.keys()).map(r=>new URL(r.url).pathname)})()",awaitPromise:true,returnByValue:true})).result.value;
- assert.ok(cached.includes("/index.html"));assert.ok(cached.includes("/modules/apps/web/src/main.js"));
- assert.ok(cached.every(p=>/^\/(?:index\.html|style\.css|manifest\.webmanifest|brand\.svg|icon-(?:192|512|maskable)\.png|modules\/.+\.js)$/.test(p)));
+ assert.ok(cached.includes("/"));assert.ok(cached.includes("/modules/apps/web/src/main.js"));
+ assert.ok(cached.every(p=>/^\/(?:|style\.css|manifest\.webmanifest|brand\.svg|icon-(?:192|512|maskable)\.png|modules\/.+\.js)$/.test(p)));
  await cmd("Network.enable");
  await cmd("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
  await cmd("Page.reload");await until(heading("Welcome back"));
@@ -142,7 +142,7 @@ try{
  await cmd("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
 
  // A real response must enforce CSP; DOM insertion of inline script must fail.
- const headers=await fetch("http://127.0.0.1:8765/index.html").then(r=>r.headers);
+ const headers=await fetch("http://127.0.0.1:8765/").then(r=>r.headers);
  const assetUrl="http://127.0.0.1:8765/modules/apps/web/src/main.js";
  const compressed=await fetch(assetUrl,{headers:{"Accept-Encoding":"gzip"}});
  const identity=await fetch(assetUrl,{headers:{"Accept-Encoding":"identity"}});
@@ -186,7 +186,7 @@ try{
   assert.ok(waiting.keys.includes(originalCache),"Old cache must survive while controlled tab is open");
   await cmd("Page.navigate",{url:"about:blank"});
   await sleep(1200);
-  await cmd("Page.navigate",{url:"http://127.0.0.1:8765/index.html"});
+  await cmd("Page.navigate",{url:"http://127.0.0.1:8765/"});
   await until(heading("Welcome back"));
   await waitState(s=>!s.waiting&&s.keys.includes("splitlume-shell:/:ci-update-valid")&&!s.keys.includes(originalCache));
   await byLabel("Passphrase",pass);await click("Unlock");await until(heading("Overview"));
