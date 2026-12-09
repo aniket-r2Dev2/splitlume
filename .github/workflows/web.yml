@@ -99,6 +99,10 @@ jobs:
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
+          if [ "${{ matrix.browser }}" = chromium ]; then
+            node scripts/release-manifest.mjs write "$GITHUB_SHA"
+            node scripts/preview-browser.mjs http://127.0.0.1:8765/ release-manifest.json "$GITHUB_SHA"
+          fi
           SPLITLUME_TEST_SERVER_PID="$server" node test/cross-browser.mjs ${{ matrix.browser }}
   quality-audits:
     runs-on: ubuntu-24.04
