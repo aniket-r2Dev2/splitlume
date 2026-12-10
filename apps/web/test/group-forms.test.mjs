@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {minor,decimal,expenseFromForm,settlementFromForm,removable} from "../.test-build/apps/web/src/group-forms.js";
+import {minor,decimal,shareWeight,expenseFromForm,settlementFromForm,removable} from "../.test-build/apps/web/src/group-forms.js";
 import {balances} from "../.test-build/packages/ledger/src/index.js";
 const group={id:"g",name:"Trip",currency:"INR",people:[{id:"a",name:"Owner"},{id:"b",name:"Alex"},{id:"c",name:"Unused"}],entries:[]};
 const fields=values=>{const f=new FormData();for(const [k,v] of Object.entries(values))f.set(k,v);return f};
@@ -31,4 +31,13 @@ test("settlements and participant removal maintain ledger constraints",()=>{
  assert.ok(!removable(group,"a","a"));assert.ok(removable({...group,entries:[expense,settlement]},"a","c"));
  assert.throws(()=>settlementFromForm({...group,currency:"USD"},fields({from:"b",to:"a",amount:"50"}),"s"));
  assert.throws(()=>balances(["a","b","c"],[settlementFromForm(group,fields({from:"a",to:"a",amount:"1"}),"s")]));
+});
+
+test("percentage and weighted form inputs resolve to reconciled exact allocations",()=>{
+ const p=expenseFromForm(group,fields({...input,mode:"percentage","percent-0":"60.00","percent-1":"40.00","percent-2":"99"}),"p");
+ assert.deepEqual(p.shares,[{personId:"a",amount:6001},{personId:"b",amount:4000}]);
+ const w=expenseFromForm(group,fields({...input,mode:"weighted","weight-0":"3","weight-1":"2","weight-2":"999"}),"w");
+ assert.deepEqual(w.shares,p.shares);assert.equal(balances(["a","b","c"],[w]).get("b"),-4000);
+ assert.throws(()=>expenseFromForm(group,fields({...input,mode:"percentage","percent-0":"60","percent-1":"39"}),"p"));
+ for(const v of ["0","-1","1.5","1e3","1000000000",""])assert.throws(()=>shareWeight(v));
 });
