@@ -37,6 +37,30 @@ export function equalSplit(amount: number, personIds: readonly string[]): Alloca
   return sorted.map((personId, i) => ({ personId, amount: base + (i < remainder ? 1 : 0) }));
 }
 
+export type Weight = Readonly<{personId:string;weight:number}>;
+/** Largest remainder allocation. Exact integer arithmetic; ties use lexical participant IDs. */
+export function weightedSplit(amount:number,weights:readonly Weight[]):Allocation[]{
+  money(amount,true);
+  if(!weights.length)throw new Error("No participants");
+  unique(weights.map(w=>w.personId));
+  let total=0n;
+  for(const w of weights){money(w.weight,true);total+=BigInt(w.weight)}
+  const rows=weights.map(w=>{
+    const product=BigInt(amount)*BigInt(w.weight);
+    return {personId:w.personId,amount:Number(product/total),remainder:product%total};
+  });
+  let left=amount-rows.reduce((sum,row)=>sum+row.amount,0);
+  rows.sort((a,b)=>a.remainder===b.remainder?compare(a.personId,b.personId):a.remainder>b.remainder?-1:1);
+  for(const row of rows){if(left===0)break;row.amount++;left--}
+  return rows.sort((a,b)=>compare(a.personId,b.personId)).map(({personId,amount})=>({personId,amount}));
+}
+/** Percentages are integer basis points: 100.00 percent = 10,000. */
+export function percentageSplit(amount:number,weights:readonly Weight[]):Allocation[]{
+  for(const w of weights)money(w.weight,true);
+  if(weights.reduce((sum,w)=>sum+BigInt(w.weight),0n)!==10000n)throw new Error("Percentages must total 100%");
+  return weightedSplit(amount,weights);
+}
+
 function checkAllocations(allocations: readonly Allocation[], total: number, people: ReadonlySet<string>): void {
   if (!allocations.length) throw new Error("Empty allocation");
   unique(allocations.map(a => a.personId));
