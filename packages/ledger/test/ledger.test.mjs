@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { equalSplit, balances, simplify, replaceEntry, removeEntry } from "../dist/index.js";
+import { equalSplit, weightedSplit, percentageSplit, balances, simplify, replaceEntry, removeEntry } from "../dist/index.js";
 const people = ["a", "b", "c"];
 const expense = { kind: "expense", id: "e", amount: 1000, payers: [{personId:"a",amount:600},{personId:"b",amount:400}], shares: equalSplit(1000, people) };
 const settlement = (id, from, to, amount) => ({kind:"settlement", id, from, to, amount});
@@ -64,4 +64,25 @@ test("edit/delete return new snapshots; original can be restored",()=>{
 test("10,000 expenses reconcile",()=>{
   const entries=Array.from({length:10000},(_,i)=>({...expense,id:String(i)}));
   assert.deepEqual([...balances(people,entries)],[["a",2660000],["b",670000],["c",-3330000]]);
+});
+
+test("weighted and percentage splits conserve exact minor units and break ties deterministically",()=>{
+ assert.deepEqual(weightedSplit(10000,[{personId:"b",weight:2},{personId:"a",weight:3}]),[{personId:"a",amount:6000},{personId:"b",amount:4000}]);
+ assert.deepEqual(percentageSplit(101,[{personId:"b",weight:5000},{personId:"a",weight:5000}]),[{personId:"a",amount:51},{personId:"b",amount:50}]);
+ for(let total=1;total<=100;total++)for(let n=1;n<=20;n++){
+  const weights=Array.from({length:n},(_,i)=>({personId:String(i),weight:i+1}));
+  const result=weightedSplit(total,weights);
+  assert.equal(result.reduce((sum,a)=>sum+a.amount,0),total);
+  assert.deepEqual(result,weightedSplit(total,[...weights].reverse()));
+  for(const a of result){const w=weights.find(w=>w.personId===a.personId);assert.ok(Math.abs(a.amount-total*w.weight/(n*(n+1)/2))<1)}
+ }
+ const max=Number.MAX_SAFE_INTEGER;
+ assert.equal(weightedSplit(max,[{personId:"a",weight:max},{personId:"b",weight:max-1}]).reduce((s,a)=>s+a.amount,0),max);
+});
+test("invalid weighted and percentage inputs are rejected",()=>{
+ for(const weight of [0,-1,0.1,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>weightedSplit(100,[{personId:"a",weight}]));
+ assert.throws(()=>weightedSplit(100,[]));
+ assert.throws(()=>weightedSplit(100,[{personId:"a",weight:1},{personId:"a",weight:2}]));
+ assert.throws(()=>percentageSplit(100,[{personId:"a",weight:9999}]));
+ assert.throws(()=>percentageSplit(100,[{personId:"a",weight:10001}]));
 });
