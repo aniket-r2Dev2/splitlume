@@ -46,16 +46,17 @@ function auth(){
   authActions.authenticate(display,secret);});
  panel.append(form,errorBox(),el("p",authCopy.privacy,"hint muted"));panel.append(restoreForm());main.append(panel);mountLegacy(main);
 }
-function updateGroup(groupId:string,edit:(g:Group)=>void){return repo.change(d=>{const g=d.groups.find(g=>g.id===groupId);if(!g)throw Error("Group missing");edit(g)})}
+function updateGroup(groupId:string,edit:(g:Group)=>void){return repo.changeGroup(groupId,edit)}
 const saveFailure="Could not save. Check amounts, participants and exact totals, then try again.";
 const groupActions:GroupActions={
  open:id=>{selectedGroup=id;editing=null;message="";navigate()},
  back:()=>{selectedGroup=null;editing=null;navigate()},
  create:name=>void run(()=>repo.change(d=>{d.groups.push({id:crypto.randomUUID(),name,currency:"INR",people:[{...d.profile}],entries:[]})}),"Could not create group. Check its name or unlock again."),
+ archive:(id,archived)=>void run(async()=>{await repo.setGroupArchived(id,archived);editing=null},"Could not change group archive status. Unlock and try again."),
  rename:(id,name)=>void run(()=>repo.renameGroup(id,name),"Could not rename group. Check its name or unlock again."),
  deleteGroup:id=>{if(confirm("Delete this settled group and its entries? You can undo the deletion in Settings while it remains in the last 20 changes."))void run(async()=>{await repo.deleteGroup(id);selectedGroup=null;editing=null},"Could not delete group. Settle all participant balances first.")},
  add:(id,name)=>void run(()=>updateGroup(id,g=>{g.people.push({id:crypto.randomUUID(),name})}),saveFailure),
- remove:(id,person)=>{if(confirm("Remove this participant?"))void run(()=>repo.change(d=>{const g=d.groups.find(g=>g.id===id);if(!g||!removable(g,d.profile.id,person))throw Error("Participant cannot be removed");g.people=g.people.filter(p=>p.id!==person)}))},
+ remove:(id,person)=>{if(confirm("Remove this participant?"))void run(()=>repo.change(d=>{const g=d.groups.find(g=>g.id===id);if(!g||g.archived||!removable(g,d.profile.id,person))throw Error("Participant cannot be removed");g.people=g.people.filter(p=>p.id!==person)}))},
  edit:id=>{editing=id;if(id){render();document.querySelector<HTMLInputElement>("#expense-description")?.focus()}else navigate()},
  save:(group,entry,data)=>void run(async()=>{await updateGroup(group,g=>{const expense=expenseFromForm(g,data,entry??crypto.randomUUID());g.entries=entry?replaceEntry(g.entries,expense):[...g.entries,expense]});editing=null},saveFailure),
  settle:(group,data)=>void run(()=>updateGroup(group,g=>{g.entries.push(settlementFromForm(g,data,crypto.randomUUID()))}),saveFailure),
