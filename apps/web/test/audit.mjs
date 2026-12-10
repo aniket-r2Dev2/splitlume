@@ -27,6 +27,8 @@ try{
  await click("Open group: Audit trip");await fill("Participant name","Alex");await click("Add participant");await page.getByLabel("Include Alex",{exact:true}).waitFor();
  await fill("Description","Dinner");await fill("Total amount (₹)","100.00");await fill("Paid by Audit profile","100.00");await click("Add expense");await page.getByText("Alex pays Audit profile: ₹50.00",{exact:true}).waitFor();await audit("Expense detail");
  await click("Edit expense: Dinner");await page.getByRole("button",{name:"Save expense",exact:true}).waitFor();await audit("Expense edit");
+ await click("Archive group");await page.getByRole("button",{name:"Restore group",exact:true}).waitFor();await audit("Archived group");
+ await click("Back to groups");await page.getByRole("button",{name:"Open archived group: Audit trip",exact:true}).waitFor();await audit("Archived list");
  await click("Activity");await heading("Activity");await audit("Activity");
  await click("Settings");await heading("Settings");await audit("Settings");
  await click("Lock vault");await heading("Welcome back");await audit("Unlock");
