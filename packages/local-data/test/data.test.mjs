@@ -98,3 +98,52 @@ test("settled check does not mistake net zero or a zero owner balance for all ba
  assert.equal(isGroupSettled(g),false);
  assert.equal(isGroupSettled({...g,entries:[]}),true);
 });
+
+test("legacy snapshots remain valid; archive flag is canonical in current and undo snapshots",()=>{
+ const base={version:1,current:{profile:{id:"a",name:"Alice"},groups:[group]},undo:[]};
+ assert.ok(validateLocalData(base));
+ const archived={...group,archived:true};
+ assert.ok(validateLocalData({...base,current:{...base.current,groups:[archived]},undo:[base.current]}));
+ for(const value of [false,null,1,"true",undefined]){
+  const malformed={...group,archived:value};
+  assert.equal(validateLocalData({...base,current:{...base.current,groups:[malformed]}}),false);
+  assert.equal(validateLocalData({...base,undo:[{...base.current,groups:[malformed]}]}),false);
+ }
+});
+test("archive preserves debt, entries, encrypted backup and undo; mutations require restore",async t=>{
+ const {store,repo}=await fixture(t);
+ await repo.change(s=>s.groups.push({...group,entries:[expense]},{...group,id:"other"}));
+ const before=repo.current();
+ const oldBackup=await repo.backup();
+ await repo.setGroupArchived("g",true);
+ const archived=repo.current();
+ assert.deepEqual(archived.groups[0],{...before.groups[0],archived:true});
+ assert.deepEqual(archived.groups[1],before.groups[1]);
+ assert.equal(isGroupSettled(archived.groups[0]),false);
+ const raw=store.raw;
+ await assert.rejects(repo.setGroupArchived("g",true),/Invalid archive transition/);
+ await assert.rejects(repo.setGroupArchived("missing",true),/Group missing/);
+ await assert.rejects(repo.setGroupArchived("g","false"),/Invalid archive transition/);
+ await assert.rejects(repo.renameGroup("g","New name"),/Restore archived/);
+ await assert.rejects(repo.changeGroup("g",g=>g.entries=[]),/Restore archived/);
+ await assert.rejects(repo.deleteGroup("g"),/Restore archived/);
+ assert.equal(store.raw,raw);
+ const backup=await repo.backup();
+ const restored=new LocalRepository(new Store());t.after(()=>restored.lock());
+ await restored.restore(backup,pass);await restored.unlock(pass);
+ assert.deepEqual(restored.current(),archived);
+ await restored.undo();assert.deepEqual(restored.current(),before);
+ await restored.restore(oldBackup,pass,true);await restored.unlock(pass);
+ assert.deepEqual(restored.current(),before);
+ const next=new LocalRepository(store);t.after(()=>next.lock());await next.unlock(pass);
+ assert.deepEqual(next.current(),archived);
+ await next.setGroupArchived("g",false);assert.deepEqual(next.current(),before);
+ await next.undo();assert.deepEqual(next.current(),archived);
+ await next.undo();assert.deepEqual(next.current(),before);
+ await next.changeGroup("g",g=>g.entries.push({id:"s",kind:"settlement",from:"b",to:"a",amount:500}));
+ assert.ok(isGroupSettled(next.current().groups[0]));
+ await next.setGroupArchived("g",true);
+ await assert.rejects(next.deleteGroup("g"),/Restore archived/);
+ await next.setGroupArchived("g",false);await next.deleteGroup("g");
+ assert.deepEqual(next.current().groups.map(g=>g.id),["other"]);
+});
