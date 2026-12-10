@@ -1,4 +1,4 @@
-import {equalSplit,type Expense,type Settlement} from "../../../packages/ledger/src/index.js";
+import {equalSplit,weightedSplit,percentageSplit,type Expense,type Settlement} from "../../../packages/ledger/src/index.js";
 import type {Group} from "../../../packages/local-data/src/index.js";
 
 export function minor(text:string,allowZero=false):number{
@@ -11,14 +11,22 @@ export function minor(text:string,allowZero=false):number{
 export function decimal(n:number){return (BigInt(n)/100n).toString()+"."+String(BigInt(n)%100n).padStart(2,"0")}
 export function text(data:FormData,name:string){const value=data.get(name);if(value===null)return "";if(typeof value!=="string")throw Error("Invalid field");return value}
 export function today(){const now=new Date();return now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0")}
+export function shareWeight(value:string):number{
+ const t=value.trim();
+ if(!/^\d{1,9}$/.test(t)||Number(t)<1)throw Error("Enter a positive whole number of shares (up to 999999999).");
+ return Number(t);
+}
 export function expenseFromForm(g:Group,data:FormData,id:string):Expense{
  if(g.currency!=="INR")throw Error("Unsupported currency");
  const amount=minor(text(data,"total"));
  const payers=g.people.map((p,i)=>({personId:p.id,amount:minor(text(data,"payer-"+i),true)})).filter(a=>a.amount>0);
  const chosen=g.people.flatMap((p,i)=>data.has("include-"+i)?[{p,i}]:[]);
  const mode=text(data,"mode");
- if(mode!=="equal"&&mode!=="exact")throw Error("Invalid split method");
- const shares=mode==="equal"?equalSplit(amount,chosen.map(a=>a.p.id)):chosen.map(a=>({personId:a.p.id,amount:minor(text(data,"share-"+a.i),true)}));
+ if(!["equal","exact","percentage","weighted"].includes(mode))throw Error("Invalid split method");
+ const shares=mode==="equal"?equalSplit(amount,chosen.map(a=>a.p.id)):
+ mode==="percentage"?percentageSplit(amount,chosen.map(a=>({personId:a.p.id,weight:minor(text(data,"percent-"+a.i))}))):
+ mode==="weighted"?weightedSplit(amount,chosen.map(a=>({personId:a.p.id,weight:shareWeight(text(data,"weight-"+a.i))}))):
+ chosen.map(a=>({personId:a.p.id,amount:minor(text(data,"share-"+a.i),true)}));
  return {kind:"expense",id,description:text(data,"description").trim(),date:text(data,"date"),amount,payers,shares};
 }
 export function settlementFromForm(g:Group,data:FormData,id:string):Settlement{
