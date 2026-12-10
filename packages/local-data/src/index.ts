@@ -37,6 +37,9 @@ function snapshot(x: unknown): x is Snapshot {
 export function validateLocalData(x: unknown): x is LocalData {
   return obj(x) && fields(x,["version","current","undo"]) && x.version===1 && snapshot(x.current) && Array.isArray(x.undo) && x.undo.length<=LIMIT && x.undo.every(snapshot) && x.undo.every(s=>s.profile.id===(x.current as Snapshot).profile.id);
 }
+export function isGroupSettled(group:Group):boolean {
+  return [...balances(group.people.map(p=>p.id),group.entries).values()].every(amount=>amount===0);
+}
 export class LocalRepository {
   #vault: Vault<LocalData>;
   #data: LocalData | null = null;
@@ -111,6 +114,22 @@ export class LocalRepository {
       const data:LocalData={version:1,current:last,undo:this.#data.undo.slice(0,-1)};
       await this.#vault.save(data);
       this.#accept(data,epoch);
+    });
+  }
+  async renameGroup(id:string,name:string): Promise<void> {
+    await this.change(d=>{
+      const group=d.groups.find(g=>g.id===id);
+      if(!group)throw new Error("Group missing");
+      if(!label(name))throw new Error("Invalid group name");
+      group.name=name;
+    });
+  }
+  async deleteGroup(id:string): Promise<void> {
+    await this.change(d=>{
+      const group=d.groups.find(g=>g.id===id);
+      if(!group)throw new Error("Group missing");
+      if(!isGroupSettled(group))throw new Error("Settle all participant balances before deleting");
+      d.groups=d.groups.filter(g=>g.id!==id);
     });
   }
   async renameProfile(name:string): Promise<void> {
