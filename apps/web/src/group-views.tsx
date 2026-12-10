@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {Field,Money,Submit,capture} from "./fields.js";
-import type {Group,Snapshot} from "../../../packages/local-data/src/index.js";
+import {isGroupSettled,type Group,type Snapshot} from "../../../packages/local-data/src/index.js";
 import {balances,simplify,type Expense,type Transfer} from "../../../packages/ledger/src/index.js";
 import {formatAmount as format} from "./presentation.js";
 import {decimal,today,text,removable} from "./group-forms.js";
@@ -8,6 +8,7 @@ import {Panel} from "./views.js";
 
 export type GroupActions={
  open:(id:string)=>void;back:()=>void;create:(name:string)=>void;add:(id:string,name:string)=>void;
+ rename:(id:string,name:string)=>void;deleteGroup:(id:string)=>void;
  remove:(id:string,person:string)=>void;edit:(id:string|null)=>void;
  save:(group:string,entry:string|null,data:FormData)=>void;
  settle:(group:string,data:FormData)=>void;deleteEntry:(group:string,entry:string)=>void;
@@ -50,6 +51,16 @@ function SettlementForm({group:g,suggestion,actions}:{group:Group;suggestion:Tra
   <Submit>Record settlement</Submit>
  </form>;
 }
+function GroupManagement({group,actions}:{group:Group;actions:GroupActions}){
+ const settled=isGroupSettled(group);
+ return <Panel title="Group settings">
+  <form className="form" onSubmit={e=>actions.rename(group.id,text(capture(e),"name").trim())}>
+   <Field label="New group name" name="name" defaultValue={group.name}/><Submit>Rename group</Submit>
+  </form>
+  <p className="muted">{settled?"Deleting a group removes its expenses and settlements from your active history. You can undo the deletion in Settings while it remains in the last 20 changes.":"Settle all participant balances before deleting this group."}</p>
+  <button type="button" disabled={!settled} onClick={()=>actions.deleteGroup(group.id)}>Delete group</button>
+ </Panel>;
+}
 function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScreen){
  const current=balances(g.people.map(p=>p.id),g.entries);
  const suggestions=simplify(current);
@@ -79,6 +90,7 @@ function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScree
     </div>)}
    </Panel>
   </>}
+  <GroupManagement group={g} actions={actions}/>
  </>;
 }
 export function Groups(props:GroupScreen){
