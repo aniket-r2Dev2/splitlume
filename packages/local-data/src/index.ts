@@ -2,7 +2,7 @@ import { balances, type Entry } from "../../ledger/src/index.js";
 import { Vault, type RecordStore } from "../../vault/src/index.js";
 
 export type Person = { id: string; name: string };
-export type Group = { id: string; name: string; currency: string; people: Person[]; entries: Entry[] };
+export type Group = { id: string; name: string; currency: string; people: Person[]; entries: Entry[]; archived?: true };
 export type Snapshot = { profile: Person; groups: Group[] };
 export type LocalData = { version: 1; current: Snapshot; undo: Snapshot[] };
 const LIMIT = 20;
@@ -27,7 +27,7 @@ function entry(x: unknown): x is Entry {
   return x.kind === "settlement" && fields(x,["id","kind","amount","from","to"]) && ident(x.from) && ident(x.to);
 }
 function group(x: unknown): x is Group {
-  if (!obj(x) || !fields(x,["id","name","currency","people","entries"]) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(person) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
+  if (!obj(x) || !fields(x,["id","name","currency","people","entries",...(Object.hasOwn(x,"archived")?["archived"]:[])]) || (Object.hasOwn(x,"archived") && x.archived!==true) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(person) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
   try { balances(x.people.map(p=>p.id),x.entries); return true; } catch { return false; }
 }
 function snapshot(x: unknown): x is Snapshot {
@@ -116,18 +116,33 @@ export class LocalRepository {
       this.#accept(data,epoch);
     });
   }
-  async renameGroup(id:string,name:string): Promise<void> {
+  async changeGroup(id:string,edit:(group:Group)=>void): Promise<void> {
     await this.change(d=>{
       const group=d.groups.find(g=>g.id===id);
       if(!group)throw new Error("Group missing");
+      if(group.archived)throw new Error("Restore archived group before editing");
+      edit(group);
+    });
+  }
+  async renameGroup(id:string,name:string): Promise<void> {
+    await this.changeGroup(id,group=>{
       if(!label(name))throw new Error("Invalid group name");
       group.name=name;
+    });
+  }
+  async setGroupArchived(id:string,archived:boolean): Promise<void> {
+    await this.change(d=>{
+      const group=d.groups.find(g=>g.id===id);
+      if(!group)throw new Error("Group missing");
+      if(typeof archived!=="boolean"||!!group.archived===archived)throw new Error("Invalid archive transition");
+      if(archived)group.archived=true;else delete group.archived;
     });
   }
   async deleteGroup(id:string): Promise<void> {
     await this.change(d=>{
       const group=d.groups.find(g=>g.id===id);
       if(!group)throw new Error("Group missing");
+      if(group.archived)throw new Error("Restore archived group before deleting");
       if(!isGroupSettled(group))throw new Error("Settle all participant balances before deleting");
       d.groups=d.groups.filter(g=>g.id!==id);
     });
