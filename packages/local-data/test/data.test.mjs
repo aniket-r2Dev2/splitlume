@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LocalRepository, validateLocalData } from "../dist/local-data/src/index.js";
+import { LocalRepository, validateLocalData, isGroupSettled } from "../dist/local-data/src/index.js";
 import { balances, equalSplit } from "../dist/ledger/src/index.js";
 class Store { raw=null; async read(){return this.raw} async compareAndSwap(old,next){if(old!==this.raw)return false;this.raw=next;return true} }
 const pass="a long unique test password";
@@ -68,4 +68,33 @@ test("rename propagates to group identity; erase requires current passphrase and
  await assert.rejects(stale.erase(pass),/Concurrent/);assert.equal(store.raw,before);
  const backup=await repo.backup();await repo.erase(pass);assert.equal(store.raw,null);assert.equal(repo.unlocked,false);
  await repo.restore(backup,pass);await repo.unlock(pass);assert.equal(repo.current().profile.name,"Latest");
+});
+
+test("group rename preserves identity and entries; deletion requires every balance settled and undo survives reload",async t=>{
+ const {store,repo}=await fixture(t);
+ await repo.change(s=>s.groups.push({...group,entries:[expense]},{...group,id:"other",name:"Other"}));
+ const before=repo.current().groups[0];
+ await repo.renameGroup("g","Renamed trip");
+ assert.deepEqual(repo.current().groups[0],{...before,name:"Renamed trip"});
+ const raw=store.raw;
+ for(const name of [""," "," padded","x".repeat(121)])await assert.rejects(repo.renameGroup("g",name),/Invalid group name/);
+ await assert.rejects(repo.renameGroup("missing","Name"),/Group missing/);
+ assert.equal(isGroupSettled(repo.current().groups[0]),false);
+ await assert.rejects(repo.deleteGroup("g"),/Settle all/);
+ await assert.rejects(repo.deleteGroup("missing"),/Group missing/);
+ assert.equal(store.raw,raw);
+ await repo.change(s=>s.groups[0].entries.push({id:"s",kind:"settlement",from:"b",to:"a",amount:500}));
+ const settled=repo.current().groups[0];assert.ok(isGroupSettled(settled));
+ await repo.deleteGroup("g");assert.deepEqual(repo.current().groups.map(g=>g.id),["other"]);
+ const next=new LocalRepository(store);t.after(()=>next.lock());await next.unlock(pass);
+ assert.deepEqual(next.current().groups.map(g=>g.id),["other"]);
+ await next.undo();assert.deepEqual(next.current().groups[0],settled);
+ assert.equal(next.current().groups[1].id,"other");
+ await next.deleteGroup("other");assert.deepEqual(next.current().groups.map(g=>g.id),["g"]);
+ await next.undo();assert.deepEqual(next.current().groups.map(g=>g.id),["g","other"]);
+});
+test("settled check does not mistake net zero or a zero owner balance for all balances settled",()=>{
+ const g={...group,people:[...group.people,{id:"c",name:"Charlie"}],entries:[{id:"e",kind:"expense",amount:100,payers:[{personId:"b",amount:100}],shares:[{personId:"c",amount:100}]}]};
+ assert.equal(isGroupSettled(g),false);
+ assert.equal(isGroupSettled({...g,entries:[]}),true);
 });
