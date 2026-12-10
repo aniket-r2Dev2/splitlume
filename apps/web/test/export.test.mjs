@@ -8,3 +8,9 @@ test("CSV preserves integer allocations, quotes fields and neutralizes formulas"
  assert.ok(csv.includes('"\'=1+1"'));assert.ok(csv.includes('"\' +SUM(1,2)"'));assert.ok(csv.includes('"A,""quoted"""'));
  assert.ok(csv.includes('"share","b","Bob","51"'));assert.ok(csv.includes('"from","b","Bob","51"'));
 });
+
+test("archived group status survives JSON export and its allocations remain in CSV",()=>{
+ const archived={...snapshot,groups:snapshot.groups.map(g=>({...g,archived:true}))};
+ assert.deepEqual(JSON.parse(jsonExport(archived)).snapshot,archived);
+ assert.equal(csvExport(archived),csvExport(snapshot));
+});

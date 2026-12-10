@@ -34,3 +34,7 @@ Cloudflare reference: [Serving Pages](https://developers.cloudflare.com/pages/co
 - Preview update and rollback with a disposable profile: test failed update retains the active release, successful update waits for old tabs, and restored release preserves data. Confirm downloaded encrypted backups are independently recoverable.
 
 Actual hardware, assistive technology, live Pages headers, TLS, deployment and rollback remain unverified until recorded against a real preview. The local server models canonical Pages routing and headers; it is not Cloudflare itself.
+
+## Archive data compatibility
+
+The group archive flag is optional and only present when true. Existing snapshots and backups without the flag remain readable. Archived groups retain their entries and outstanding balances, and can be restored or undone. JSON and encrypted backups preserve the flag; CSV retains all ledger allocations without adding a status column. Older builds that strictly reject unknown group fields cannot unlock vaults or restore backups containing archived groups, including archive flags in undo history. Before upgrading, keep a separate encrypted backup. After archiving, prefer a forward fix that understands archive metadata rather than rolling back to a pre-archive build. Restoring a group does not immediately remove older archive metadata from undo history. Never clear the current vault to make a rollback work; verify a compatible release or independently recover a pre-upgrade backup in an isolated test context. Static rollback is not a data migration.

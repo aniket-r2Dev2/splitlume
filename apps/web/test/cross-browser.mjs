@@ -50,6 +50,15 @@ try{
  await click("Groups");await click("Open group: Renamed offline trip");
  await fill("New group name","Offline trip");await click("Rename group");await page.getByRole("heading",{name:"Offline trip",exact:true}).waitFor();
  await visible("Alex pays Browser owner: ₹50.00");
+ await click("Archive group");await visible("Archived group. Restore to edit or settle balances.");
+ assert.equal(await page.getByRole("button",{name:"Add expense",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Record settlement",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Delete group",exact:true}).count(),0);
+ await visible("Alex pays Browser owner: ₹50.00");await click("Back to groups");await visible("No active groups.");
+ await click("Open archived group: Offline trip");await visible("Archived group. Restore to edit or settle balances.");
+ await click("Overview");await visible("You are owed: ₹50.00");
+ await click("Activity");await visible("Offline trip · Dinner · ₹100.00");
+ await click("Groups");await click("Open archived group: Offline trip");await click("Restore group");await page.getByRole("button",{name:"Add expense",exact:true}).waitFor();
  for(const width of [320,390,768,1440]){
   await page.setViewportSize({width,height:900});
   const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("main *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right})).slice(0,15)}));
@@ -92,6 +101,12 @@ try{
  console.log("Origin unreachable; testing cached reload in "+engine);
  await page.reload();await heading("Welcome back");assert.equal(await page.locator("#main").getAttribute("data-renderer"),"native");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
  await click("Groups");await click("Open group: Offline trip");await visible("Alex pays Browser owner: ₹50.00");
+ await click("Archive group");await visible("Archived group. Restore to edit or settle balances.");
+ await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("You are owed: ₹50.00");
+ await click("Groups");await click("Open archived group: Offline trip");await visible("Archived group. Restore to edit or settle balances.");
+ await click("Restore group");await page.getByRole("button",{name:"Record settlement",exact:true}).waitFor();
+ await click("Settings");await click("Undo last change");await page.getByRole("button",{name:"Undo last change",exact:true}).waitFor();
+ await click("Groups");await click("Open archived group: Offline trip");await click("Restore group");await page.getByRole("button",{name:"Record settlement",exact:true}).waitFor();
  await fill("Settlement amount (₹)","50.00");await click("Record settlement");await visible("Everyone is settled up.");
  await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
  await page.locator('[data-view="overview"]').waitFor();await visible("You are owed: ₹0.00");

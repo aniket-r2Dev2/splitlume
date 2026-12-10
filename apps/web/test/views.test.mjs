@@ -39,3 +39,10 @@ test("empty states and settled balance are rendered correctly",()=>{
  assert.deepEqual([...balanceTotals({profile,groups:[g]})],[["INR",{owed:0n,owes:0n}]]);
  assert.equal(activityRows({profile,groups:[g]})[1].description,"Settlement");
 });
+
+test("archived groups remain in dashboard totals and activity without altering financial values",()=>{
+ const archived={...snapshot,groups:snapshot.groups.map((g,i)=>i===0?{...g,archived:true}:g)};
+ assert.deepEqual([...balanceTotals(archived)],[...balanceTotals(snapshot)]);
+ assert.deepEqual(activityRows(archived),activityRows(snapshot));
+ assert.ok(renderToStaticMarkup(createElement(Overview,{snapshot:archived})).includes("You are owed: ₹100.01"));
+});
