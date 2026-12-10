@@ -43,6 +43,13 @@ try{
  await page.getByLabel("Split method",{exact:true}).selectOption("equal");await page.getByLabel("Share for Alex",{exact:true}).waitFor({state:"hidden"});
  await fill("Description","Dinner");await fill("Total amount (₹)","100.00");await fill("Paid by Browser owner","100.00");await click("Add expense");await visible("Alex pays Browser owner: ₹50.00");
  assert.equal(await page.getByRole("button",{name:"Remove Alex",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Delete group",exact:true}).isDisabled(),true);
+ await visible("Settle all participant balances before deleting this group.");
+ await fill("New group name","Renamed offline trip");await click("Rename group");await page.getByRole("heading",{name:"Renamed offline trip",exact:true}).waitFor();
+ await click("Activity");await visible("Renamed offline trip · Dinner · ₹100.00");
+ await click("Groups");await click("Open group: Renamed offline trip");
+ await fill("New group name","Offline trip");await click("Rename group");await page.getByRole("heading",{name:"Offline trip",exact:true}).waitFor();
+ await visible("Alex pays Browser owner: ₹50.00");
  for(const width of [320,390,768,1440]){
   await page.setViewportSize({width,height:900});
   const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("main *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right})).slice(0,15)}));
@@ -88,6 +95,16 @@ try{
  await fill("Settlement amount (₹)","50.00");await click("Record settlement");await visible("Everyone is settled up.");
  await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
  await page.locator('[data-view="overview"]').waitFor();await visible("You are owed: ₹0.00");
+ await click("Activity");await visible("Offline trip · Dinner · ₹100.00");await visible("Offline trip · Settlement · ₹50.00");
+ await click("Groups");await click("Open group: Offline trip");await visible("Everyone is settled up.");
+ await page.getByRole("button",{name:"Delete group",exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"Delete group",exact:true}).isEnabled(),true);
+ page.once("dialog",dialog=>dialog.dismiss());await click("Delete group");await visible("Everyone is settled up.");
+ page.once("dialog",dialog=>dialog.accept());await click("Delete group");await visible("No groups yet.");
+ await click("Activity");await visible("No recorded entries yet.");
+ await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
+ await click("Groups");await visible("No groups yet.");
+ await click("Settings");await click("Undo last change");await page.getByRole("button",{name:"Undo last change",exact:true}).waitFor();
  await click("Activity");await visible("Offline trip · Dinner · ₹100.00");await visible("Offline trip · Settlement · ₹50.00");
  await click("Groups");await click("Open group: Offline trip");await visible("Everyone is settled up.");
  await click("Settings");await page.locator('[data-view="settings"]').waitFor();await visible("Offline access ready.");
