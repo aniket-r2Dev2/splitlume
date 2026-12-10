@@ -36,11 +36,16 @@ function ExpenseForm({group:g,edit,actions}:{group:Group;edit:Expense|undefined;
   <fieldset><legend>Amounts paid</legend><p className="muted">Payments must equal the total amount.</p>
    {g.people.map((p,i)=><Money key={p.id} label={"Paid by "+p.name} name={"payer-"+i} required={false} defaultValue={edit?decimal(edit.payers.find(a=>a.personId===p.id)?.amount??0):""}/>)}
   </fieldset>
-  <label><span id="split-method-label">Split method</span><select aria-labelledby="split-method-label" name="mode" value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="equal">Equal split</option><option value="exact">Custom amounts</option></select></label>
+  <label><span id="split-method-label">Split method</span><select aria-labelledby="split-method-label" name="mode" value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="equal">Equal split</option><option value="exact">Custom amounts</option><option value="percentage">Percentages</option><option value="weighted">Weighted shares</option></select></label>
   <fieldset><legend>Participants and shares</legend>
+   {mode==="percentage"&&<p className="muted">Enter positive percentages totaling 100%, with up to two decimal places.</p>}
+   {mode==="weighted"&&<p className="muted">Enter positive whole-number shares, for example 3 and 2. Rounding uses the largest remainder.</p>}
+   {edit&&<p className="muted">Existing expenses open as exact amounts to preserve their recorded allocation.</p>}
    {g.people.map((p,i)=>{const show=mode==="exact"&&included[i];return <div className="share-fields" key={p.id}>
     <label className="check"><input type="checkbox" name={"include-"+i} checked={included[i]??false} onChange={e=>{const checked=e.currentTarget.checked;setIncluded(prev=>prev.map((v,index)=>index===i?checked:v))}}/>{"Include "+p.name}</label>
     <div hidden={!show}><Money label={"Share for "+p.name} name={"share-"+i} disabled={!show} required={!!show} defaultValue={edit?decimal(edit.shares.find(a=>a.personId===p.id)?.amount??0):""}/></div>
+    {mode==="percentage"&&included[i]&&<Field label={"Percentage for "+p.name} name={"percent-"+i} inputMode="decimal"/>}
+    {mode==="weighted"&&included[i]&&<Field label={"Weight for "+p.name} name={"weight-"+i} inputMode="numeric" defaultValue="1"/>}
    </div>})}
   </fieldset>
   <Submit>{edit?"Save expense":"Add expense"}</Submit>
