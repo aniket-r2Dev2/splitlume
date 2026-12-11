@@ -1,8 +1,8 @@
-import { balances, type Entry } from "../../ledger/src/index.js";
+import { balances, directRepayments, type Entry } from "../../ledger/src/index.js";
 import { Vault, type RecordStore } from "../../vault/src/index.js";
 
 export type Person = { id: string; name: string };
-export type Group = { id: string; name: string; currency: string; people: Person[]; entries: Entry[]; archived?: true };
+export type Group = { id: string; name: string; currency: string; people: Person[]; entries: Entry[]; archived?: true; directRepayments?: true };
 export type Snapshot = { profile: Person; groups: Group[] };
 export type LocalData = { version: 1; current: Snapshot; undo: Snapshot[] };
 const LIMIT = 20;
@@ -27,7 +27,7 @@ function entry(x: unknown): x is Entry {
   return x.kind === "settlement" && fields(x,["id","kind","amount","from","to"]) && ident(x.from) && ident(x.to);
 }
 function group(x: unknown): x is Group {
-  if (!obj(x) || !fields(x,["id","name","currency","people","entries",...(Object.hasOwn(x,"archived")?["archived"]:[])]) || (Object.hasOwn(x,"archived") && x.archived!==true) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(person) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
+  if (!obj(x) || !fields(x,["id","name","currency","people","entries",...(Object.hasOwn(x,"archived")?["archived"]:[]),...(Object.hasOwn(x,"directRepayments")?["directRepayments"]:[])]) || (Object.hasOwn(x,"archived") && x.archived!==true) || (Object.hasOwn(x,"directRepayments") && x.directRepayments!==true) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(person) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
   try { balances(x.people.map(p=>p.id),x.entries); return true; } catch { return false; }
 }
 function snapshot(x: unknown): x is Snapshot {
@@ -38,7 +38,8 @@ export function validateLocalData(x: unknown): x is LocalData {
   return obj(x) && fields(x,["version","current","undo"]) && x.version===1 && snapshot(x.current) && Array.isArray(x.undo) && x.undo.length<=LIMIT && x.undo.every(snapshot) && x.undo.every(s=>s.profile.id===(x.current as Snapshot).profile.id);
 }
 export function isGroupSettled(group:Group):boolean {
-  return [...balances(group.people.map(p=>p.id),group.entries).values()].every(amount=>amount===0);
+  const ids=group.people.map(p=>p.id);
+  return group.directRepayments?directRepayments(ids,group.entries).length===0:[...balances(ids,group.entries).values()].every(amount=>amount===0);
 }
 export class LocalRepository {
   #vault: Vault<LocalData>;
@@ -128,6 +129,12 @@ export class LocalRepository {
     await this.changeGroup(id,group=>{
       if(!label(name))throw new Error("Invalid group name");
       group.name=name;
+    });
+  }
+  async setDirectRepayments(id:string,direct:boolean):Promise<void>{
+    await this.changeGroup(id,group=>{
+      if(typeof direct!=="boolean"||!!group.directRepayments===direct)throw new Error("Invalid repayment mode transition");
+      if(direct)group.directRepayments=true;else delete group.directRepayments;
     });
   }
   async setGroupArchived(id:string,archived:boolean): Promise<void> {
