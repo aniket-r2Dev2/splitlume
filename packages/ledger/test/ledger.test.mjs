@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { equalSplit, weightedSplit, percentageSplit, adjustmentSplit, balances, simplify, replaceEntry, removeEntry } from "../dist/index.js";
+import { equalSplit, weightedSplit, percentageSplit, adjustmentSplit, balances, simplify, directRepayments, replaceEntry, removeEntry } from "../dist/index.js";
 const people = ["a", "b", "c"];
 const expense = { kind: "expense", id: "e", amount: 1000, payers: [{personId:"a",amount:600},{personId:"b",amount:400}], shares: equalSplit(1000, people) };
 const settlement = (id, from, to, amount) => ({kind:"settlement", id, from, to, amount});
@@ -108,4 +108,50 @@ test("adjustments reject malformed inputs and excess extras",()=>{
  assert.throws(()=>adjustmentSplit(100,[{personId:"a",amount:0},{personId:"a",amount:1}]));
  assert.throws(()=>adjustmentSplit(0,[{personId:"a",amount:0}]));
  assert.throws(()=>adjustmentSplit(Number.MAX_SAFE_INTEGER,[{personId:"a",amount:Number.MAX_SAFE_INTEGER},{personId:"b",amount:1}]));
+});
+
+test("direct repayments preserve bilateral debt without rerouting a chain",()=>{
+ const entries=[settlement("s1","b","a",500),settlement("s2","c","b",500)];
+ const direct=directRepayments(people,entries);
+ assert.deepEqual(direct,[{from:"a",to:"b",amount:500},{from:"b",to:"c",amount:500}]);
+ assert.deepEqual(simplify(balances(people,entries)),[{from:"a",to:"c",amount:500}]);
+ const paid=[...entries,...direct.map((t,i)=>({kind:"settlement",id:"pay"+i,...t}))];
+ assert.deepEqual(directRepayments(people,paid),[]);
+ assert.deepEqual([...balances(people,paid).values()],[0,0,0]);
+});
+test("direct repayments match each expense, net opposite debts and include overpayments",()=>{
+ const e={kind:"expense",id:"meal",amount:1000,payers:[{personId:"a",amount:600},{personId:"b",amount:400}],shares:[{personId:"a",amount:100},{personId:"b",amount:200},{personId:"c",amount:700}]};
+ const expected=[{from:"c",to:"a",amount:500},{from:"c",to:"b",amount:200}];
+ assert.deepEqual(directRepayments(people,[e]),expected);
+ assert.deepEqual(directRepayments(people,[e,settlement("p","c","a",550)]),[{from:"a",to:"c",amount:50},{from:"c",to:"b",amount:200}]);
+ assert.throws(()=>directRepayments(people,[e,settlement("p","c","x",1)]));
+});
+test("direct mode preserves circular and very large gross debts despite zero net balances",()=>{
+ const max=Number.MAX_SAFE_INTEGER;
+ const entries=[settlement("1","a","b",max),settlement("2","b","c",max),settlement("3","c","a",max),settlement("4","a","b",max),settlement("5","b","c",max),settlement("6","c","a",max)];
+ assert.deepEqual([...balances(people,entries).values()],[0,0,0]);
+ const direct=directRepayments(people,entries);
+ assert.equal(direct.length,6);assert.ok(direct.every(t=>t.amount===max));
+ assert.deepEqual(simplify(balances(people,entries)),[]);
+ const payments=[...entries,...direct.map((t,i)=>({kind:"settlement",id:"p"+i,...t}))];
+ assert.deepEqual(directRepayments(people,payments),[]);
+});
+test("generated direct repayment plans conserve all participant net balances",()=>{
+ let seed=42;
+ const rand=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n};
+ for(let i=0;i<250;i++){
+  const ids=["a","b","c","d","e"];
+  const entries=Array.from({length:25},(_,j)=>{
+   const amount=rand(1000)+1,from=rand(ids.length),to=(from+1+rand(ids.length-1))%ids.length;
+   return j%2?settlement("s"+j,ids[from],ids[to],amount):{kind:"expense",id:"e"+j,amount,payers:[{personId:ids[from],amount}],shares:equalSplit(amount,ids)};
+  });
+  const initial=balances(ids,entries);
+  const plan=directRepayments(ids,entries);
+  assert.deepEqual(plan,directRepayments([...ids].reverse(),[...entries].reverse()));
+  assert.ok(plan.every(t=>t.amount>0&&Number.isSafeInteger(t.amount)&&t.from!==t.to));
+  const paid=[...entries,...plan.map((t,j)=>({kind:"settlement",id:"p"+j,...t}))];
+  assert.deepEqual([...balances(ids,paid).values()],ids.map(()=>0));
+  assert.deepEqual(directRepayments(ids,paid),[]);
+  assert.deepEqual([...balances(ids,entries)], [...initial]);
+ }
 });
