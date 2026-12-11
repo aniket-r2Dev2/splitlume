@@ -52,6 +52,7 @@ const groupActions:GroupActions={
  open:id=>{selectedGroup=id;editing=null;message="";navigate()},
  back:()=>{selectedGroup=null;editing=null;navigate()},
  create:name=>void run(()=>repo.change(d=>{d.groups.push({id:crypto.randomUUID(),name,currency:"INR",people:[{...d.profile}],entries:[]})}),"Could not create group. Check its name or unlock again."),
+ repaymentMode:(id,direct)=>void run(async()=>{await repo.setDirectRepayments(id,direct);editing=null},"Could not change repayment mode. Restore archived groups first."),
  archive:(id,archived)=>void run(async()=>{await repo.setGroupArchived(id,archived);editing=null},"Could not change group archive status. Unlock and try again."),
  rename:(id,name)=>void run(()=>repo.renameGroup(id,name),"Could not rename group. Check its name or unlock again."),
  deleteGroup:id=>{if(confirm("Delete this settled group and its entries? You can undo the deletion in Settings while it remains in the last 20 changes."))void run(async()=>{await repo.deleteGroup(id);selectedGroup=null;editing=null},"Could not delete group. Settle all participant balances first.")},
