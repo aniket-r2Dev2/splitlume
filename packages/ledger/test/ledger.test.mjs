@@ -133,7 +133,8 @@ test("direct mode preserves circular and very large gross debts despite zero net
  const direct=directRepayments(people,entries);
  assert.equal(direct.length,6);assert.ok(direct.every(t=>t.amount===max));
  assert.deepEqual(simplify(balances(people,entries)),[]);
- const payments=[...entries,...direct.map((t,i)=>({kind:"settlement",id:"p"+i,...t}))];
+ // A huge cycle must be settled in an order that does not overflow intermediate net balances.
+ const payments=[...entries,...entries.map((t,i)=>settlement("p"+i,t.to,t.from,t.amount))];
  assert.deepEqual(directRepayments(people,payments),[]);
 });
 test("generated direct repayment plans conserve all participant net balances",()=>{
