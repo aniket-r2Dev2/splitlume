@@ -1,4 +1,4 @@
-import {equalSplit,weightedSplit,percentageSplit,type Expense,type Settlement} from "../../../packages/ledger/src/index.js";
+import {equalSplit,weightedSplit,percentageSplit,adjustmentSplit,type Expense,type Settlement} from "../../../packages/ledger/src/index.js";
 import type {Group} from "../../../packages/local-data/src/index.js";
 
 export function minor(text:string,allowZero=false):number{
@@ -22,9 +22,10 @@ export function expenseFromForm(g:Group,data:FormData,id:string):Expense{
  const payers=g.people.map((p,i)=>({personId:p.id,amount:minor(text(data,"payer-"+i),true)})).filter(a=>a.amount>0);
  const chosen=g.people.flatMap((p,i)=>data.has("include-"+i)?[{p,i}]:[]);
  const mode=text(data,"mode");
- if(!["equal","exact","percentage","weighted"].includes(mode))throw Error("Invalid split method");
+ if(!["equal","exact","percentage","weighted","adjustment"].includes(mode))throw Error("Invalid split method");
  const shares=mode==="equal"?equalSplit(amount,chosen.map(a=>a.p.id)):
  mode==="percentage"?percentageSplit(amount,chosen.map(a=>({personId:a.p.id,weight:minor(text(data,"percent-"+a.i))}))):
+ mode==="adjustment"?adjustmentSplit(amount,chosen.map(a=>({personId:a.p.id,amount:minor(text(data,"extra-"+a.i),true)}))):
  mode==="weighted"?weightedSplit(amount,chosen.map(a=>({personId:a.p.id,weight:shareWeight(text(data,"weight-"+a.i))}))):
  chosen.map(a=>({personId:a.p.id,amount:minor(text(data,"share-"+a.i),true)}));
  return {kind:"expense",id,description:text(data,"description").trim(),date:text(data,"date"),amount,payers,shares};

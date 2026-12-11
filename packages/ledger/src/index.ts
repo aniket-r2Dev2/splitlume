@@ -61,6 +61,20 @@ export function percentageSplit(amount:number,weights:readonly Weight[]):Allocat
   return weightedSplit(amount,weights);
 }
 
+/** Assign nonnegative extras first, then divide the remaining amount equally. */
+export function adjustmentSplit(amount:number,extras:readonly Allocation[]):Allocation[]{
+  money(amount,true);
+  if(!extras.length)throw new Error("No participants");
+  unique(extras.map(a=>a.personId));
+  let total=0n;
+  for(const a of extras){money(a.amount);total+=BigInt(a.amount)}
+  if(total>BigInt(amount))throw new Error("Adjustments exceed expense total");
+  const remaining=BigInt(amount)-total;
+  const sorted=[...extras].sort((a,b)=>compare(a.personId,b.personId));
+  const count=BigInt(sorted.length),base=remaining/count,remainder=remaining%count;
+  return sorted.map((a,i)=>({personId:a.personId,amount:Number(BigInt(a.amount)+base+(BigInt(i)<remainder?1n:0n))}));
+}
+
 function checkAllocations(allocations: readonly Allocation[], total: number, people: ReadonlySet<string>): void {
   if (!allocations.length) throw new Error("Empty allocation");
   unique(allocations.map(a => a.personId));

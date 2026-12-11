@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { equalSplit, weightedSplit, percentageSplit, balances, simplify, replaceEntry, removeEntry } from "../dist/index.js";
+import { equalSplit, weightedSplit, percentageSplit, adjustmentSplit, balances, simplify, replaceEntry, removeEntry } from "../dist/index.js";
 const people = ["a", "b", "c"];
 const expense = { kind: "expense", id: "e", amount: 1000, payers: [{personId:"a",amount:600},{personId:"b",amount:400}], shares: equalSplit(1000, people) };
 const settlement = (id, from, to, amount) => ({kind:"settlement", id, from, to, amount});
@@ -85,4 +85,27 @@ test("invalid weighted and percentage inputs are rejected",()=>{
  assert.throws(()=>weightedSplit(100,[{personId:"a",weight:1},{personId:"a",weight:2}]));
  assert.throws(()=>percentageSplit(100,[{personId:"a",weight:9999}]));
  assert.throws(()=>percentageSplit(100,[{personId:"a",weight:10001}]));
+});
+
+test("adjustments allocate extras then divide the remainder exactly",()=>{
+ assert.deepEqual(adjustmentSplit(100000,[{personId:"b",amount:0},{personId:"a",amount:20000}]),[{personId:"a",amount:60000},{personId:"b",amount:40000}]);
+ assert.deepEqual(adjustmentSplit(1,[{personId:"b",amount:0},{personId:"a",amount:1}]),[{personId:"a",amount:1},{personId:"b",amount:0}]);
+ for(let total=1;total<=100;total++)for(let n=1;n<=20;n++){
+  const extras=Array.from({length:n},(_,i)=>({personId:String(i),amount:i===0?Math.floor(total/3):0}));
+  const result=adjustmentSplit(total,extras);
+  assert.equal(result.reduce((sum,a)=>sum+a.amount,0),total);
+  assert.deepEqual(result,adjustmentSplit(total,[...extras].reverse()));
+  const base=result.map(a=>a.amount-extras.find(e=>e.personId===a.personId).amount);
+  assert.ok(Math.min(...base)>=0&&Math.max(...base)-Math.min(...base)<=1);
+ }
+ const max=Number.MAX_SAFE_INTEGER;
+ assert.equal(adjustmentSplit(max,[{personId:"a",amount:max-1},{personId:"b",amount:0}]).reduce((sum,a)=>sum+a.amount,0),max);
+});
+test("adjustments reject malformed inputs and excess extras",()=>{
+ for(const amount of [-1,0.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>adjustmentSplit(100,[{personId:"a",amount}]));
+ assert.throws(()=>adjustmentSplit(100,[]));
+ assert.throws(()=>adjustmentSplit(100,[{personId:"a",amount:60},{personId:"b",amount:41}]));
+ assert.throws(()=>adjustmentSplit(100,[{personId:"a",amount:0},{personId:"a",amount:1}]));
+ assert.throws(()=>adjustmentSplit(0,[{personId:"a",amount:0}]));
+ assert.throws(()=>adjustmentSplit(Number.MAX_SAFE_INTEGER,[{personId:"a",amount:Number.MAX_SAFE_INTEGER},{personId:"b",amount:1}]));
 });

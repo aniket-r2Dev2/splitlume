@@ -41,3 +41,10 @@ test("percentage and weighted form inputs resolve to reconciled exact allocation
  assert.throws(()=>expenseFromForm(group,fields({...input,mode:"percentage","percent-0":"60","percent-1":"39"}),"p"));
  for(const v of ["0","-1","1.5","1e3","1000000000",""])assert.throws(()=>shareWeight(v));
 });
+
+test("adjusted expenses conserve totals and ignore excluded extras",()=>{
+ const e=expenseFromForm(group,fields({...input,mode:"adjustment","extra-0":"20.00","extra-1":"","extra-2":"999"}),"e");
+ assert.deepEqual(e.shares,[{personId:"a",amount:6001},{personId:"b",amount:4000}]);
+ assert.equal(balances(["a","b","c"],[e]).get("b"),-4000);
+ for(const extra of ["100.02","-1","1.001","1e3"])assert.throws(()=>expenseFromForm(group,fields({...input,mode:"adjustment","extra-0":extra}),"e"));
+});
