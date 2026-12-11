@@ -147,3 +147,39 @@ test("archive preserves debt, entries, encrypted backup and undo; mutations requ
  await next.setGroupArchived("g",false);await next.deleteGroup("g");
  assert.deepEqual(next.current().groups.map(g=>g.id),["other"]);
 });
+
+test("repayment preference is optional, strictly validated and preserved in encrypted undo and backup",async t=>{
+ const {store,repo}=await fixture(t);
+ const cycle={...group,people:[...group.people,{id:"c",name:"Charlie"}],entries:[{kind:"settlement",id:"s1",from:"a",to:"b",amount:100},{kind:"settlement",id:"s2",from:"b",to:"c",amount:100},{kind:"settlement",id:"s3",from:"c",to:"a",amount:100}]};
+ await repo.change(s=>s.groups.push(cycle));
+ const before=repo.current();
+ assert.ok(isGroupSettled(before.groups[0]));
+ const legacy=await repo.backup();
+ await repo.setDirectRepayments("g",true);
+ const direct=repo.current();
+ assert.deepEqual(direct.groups[0],{...before.groups[0],directRepayments:true});
+ assert.deepEqual([...balances(["a","b","c"],direct.groups[0].entries)],[["a",0],["b",0],["c",0]]);
+ assert.equal(isGroupSettled(direct.groups[0]),false);
+ const raw=store.raw;
+ await assert.rejects(repo.deleteGroup("g"),/Settle all/);
+ await assert.rejects(repo.setDirectRepayments("g",true),/Invalid repayment mode/);
+ await assert.rejects(repo.setDirectRepayments("g","false"),/Invalid repayment mode/);
+ assert.equal(store.raw,raw);
+ for(const value of [false,null,1,"true",undefined]){
+  const malformed={...direct,groups:[{...direct.groups[0],directRepayments:value}]};
+  assert.equal(validateLocalData({version:1,current:malformed,undo:[]}),false);
+  assert.equal(validateLocalData({version:1,current:direct,undo:[malformed]}),false);
+ }
+ const backup=await repo.backup();
+ const restored=new LocalRepository(new Store());t.after(()=>restored.lock());
+ await restored.restore(backup,pass);await restored.unlock(pass);assert.deepEqual(restored.current(),direct);
+ await restored.undo();assert.deepEqual(restored.current(),before);
+ await restored.restore(legacy,pass,true);await restored.unlock(pass);assert.deepEqual(restored.current(),before);
+ const next=new LocalRepository(store);t.after(()=>next.lock());await next.unlock(pass);
+ assert.deepEqual(next.current(),direct);
+ await next.setGroupArchived("g",true);
+ await assert.rejects(next.setDirectRepayments("g",false),/Restore archived/);
+ await next.setGroupArchived("g",false);
+ await next.setDirectRepayments("g",false);assert.deepEqual(next.current(),before);
+ await next.undo();assert.deepEqual(next.current(),direct);
+});
