@@ -1,13 +1,14 @@
 import {useState} from "react";
 import {Field,Money,Submit,capture} from "./fields.js";
 import {isGroupSettled,type Group,type Snapshot} from "../../../packages/local-data/src/index.js";
-import {balances,simplify,type Expense,type Transfer} from "../../../packages/ledger/src/index.js";
+import {balances,simplify,directRepayments,type Expense,type Transfer} from "../../../packages/ledger/src/index.js";
 import {formatAmount as format} from "./presentation.js";
 import {decimal,today,text,removable} from "./group-forms.js";
 import {Panel} from "./views.js";
 
 export type GroupActions={
  open:(id:string)=>void;back:()=>void;create:(name:string)=>void;add:(id:string,name:string)=>void;
+ repaymentMode:(id:string,direct:boolean)=>void;
  archive:(id:string,archived:boolean)=>void;rename:(id:string,name:string)=>void;deleteGroup:(id:string)=>void;
  remove:(id:string,person:string)=>void;edit:(id:string|null)=>void;
  save:(group:string,entry:string|null,data:FormData)=>void;
@@ -69,15 +70,18 @@ function GroupManagement({group,actions}:{group:Group;actions:GroupActions}){
   <form className="form" onSubmit={e=>actions.rename(group.id,text(capture(e),"name").trim())}>
    <Field label="New group name" name="name" defaultValue={group.name}/><Submit>Rename group</Submit>
   </form>
+  <p className="muted">Repayment mode changes suggestions only, not expenses, payments or net balances. Direct mode nets each pair separately and can retain circular debts even when net balances are zero.</p>
+  <button type="button" onClick={()=>actions.repaymentMode(group.id,!group.directRepayments)}>{group.directRepayments?"Use simplified repayments":"Use direct repayments"}</button>
   <p className="muted">Archiving keeps all history and balances but makes this group read-only until restored.</p>
   <button type="button" onClick={()=>actions.archive(group.id,true)}>Archive group</button>
   <p className="muted">{settled?"Deleting a group removes its expenses and settlements from your active history. You can undo the deletion in Settings while it remains in the last 20 changes.":"Settle all participant balances before deleting this group."}</p>
+  {!settled&&group.directRepayments&&<p className="muted">All direct obligations must also be cleared in direct mode.</p>}
   <button type="button" disabled={!settled} onClick={()=>actions.deleteGroup(group.id)}>Delete group</button>
  </Panel>;
 }
 function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScreen){
  const current=balances(g.people.map(p=>p.id),g.entries);
- const suggestions=simplify(current);
+ const suggestions=g.directRepayments?directRepayments(g.people.map(p=>p.id),g.entries):simplify(current);
  const byName=(id:string)=>g.people.find(p=>p.id===id)?.name??"Unknown participant";
  const edit=g.entries.find((e):e is Expense=>e.id===editing&&e.kind==="expense");
  return <>
@@ -91,8 +95,10 @@ function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScree
   {g.currency!=="INR"?<p className="notice">Expense entry is currently available for INR groups only.</p>:<>
    {!g.archived&&<ExpenseForm group={g} edit={edit} actions={actions}/>}
    <Panel title="Suggested repayments">
+    <p className="muted">{g.directRepayments?"Direct repayments: bilateral debts, including circular obligations.":"Simplified repayments: net balances matched across participants."}</p>
+    {g.directRepayments&&suggestions.length>0&&[...current.values()].every(n=>n===0)&&<p className="notice">Net balances are zero, but direct obligations remain.</p>}
     {!suggestions.length&&<p className="muted">Everyone is settled up.</p>}
-    {suggestions.map(t=><p key={JSON.stringify([t.from,t.to])}>{byName(t.from)+" pays "+byName(t.to)+": "+format(BigInt(t.amount),g.currency)}</p>)}
+    {suggestions.map((t,i)=><p key={JSON.stringify([t.from,t.to,i])}>{byName(t.from)+" pays "+byName(t.to)+": "+format(BigInt(t.amount),g.currency)}</p>)}
     {!g.archived&&g.people.length>=2&&<SettlementForm group={g} suggestion={suggestions[0]} actions={actions}/>}
    </Panel>
    <Panel title="Group entries">

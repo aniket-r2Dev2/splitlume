@@ -75,10 +75,12 @@ try{
  await click("Groups");await click("Open group: Renamed offline trip");
  await fill("New group name","Offline trip");await click("Rename group");await page.getByRole("heading",{name:"Offline trip",exact:true}).waitFor();
  await visible("Alex pays Browser owner: ₹50.00");
+ await click("Use direct repayments");await visible("Direct repayments: bilateral debts, including circular obligations.");
  await click("Archive group");await visible("Archived group. Restore to edit or settle balances.");
  assert.equal(await page.getByRole("button",{name:"Add expense",exact:true}).count(),0);
  assert.equal(await page.getByRole("button",{name:"Record settlement",exact:true}).count(),0);
  assert.equal(await page.getByRole("button",{name:"Delete group",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Use simplified repayments",exact:true}).count(),0);
  await visible("Alex pays Browser owner: ₹50.00");await click("Back to groups");await visible("No active groups.");
  await click("Open archived group: Offline trip");await visible("Archived group. Restore to edit or settle balances.");
  await click("Overview");await visible("You are owed: ₹50.00");
@@ -126,6 +128,7 @@ try{
  console.log("Origin unreachable; testing cached reload in "+engine);
  await page.reload();await heading("Welcome back");assert.equal(await page.locator("#main").getAttribute("data-renderer"),"native");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
  await click("Groups");await click("Open group: Offline trip");await visible("Alex pays Browser owner: ₹50.00");
+ await visible("Direct repayments: bilateral debts, including circular obligations.");
  await click("Archive group");await visible("Archived group. Restore to edit or settle balances.");
  await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("You are owed: ₹50.00");
  await click("Groups");await click("Open archived group: Offline trip");await visible("Archived group. Restore to edit or settle balances.");
@@ -147,6 +150,23 @@ try{
  await click("Settings");await click("Undo last change");await page.getByRole("button",{name:"Undo last change",exact:true}).waitFor();
  await click("Activity");await visible("Offline trip · Dinner · ₹100.00");await visible("Offline trip · Settlement · ₹50.00");
  await click("Groups");await click("Open group: Offline trip");await visible("Everyone is settled up.");
+ await click("Back to groups");await fill("Group name","Repayment chain");await click("Create group");await click("Open group: Repayment chain");
+ await fill("Participant name","Alex");await click("Add participant");await page.getByLabel("Include Alex",{exact:true}).waitFor();
+ await fill("Participant name","Sam");await click("Add participant");await page.getByLabel("Include Sam",{exact:true}).waitFor();
+ await fill("Description","Alex expense");await fill("Total amount (₹)","50.00");await fill("Paid by Browser owner","50.00");
+ await page.getByLabel("Include Browser owner",{exact:true}).uncheck();await page.getByLabel("Include Sam",{exact:true}).uncheck();
+ await click("Add expense");await visible("Alex pays Browser owner: ₹50.00");
+ await fill("Description","Sam expense");await fill("Total amount (₹)","50.00");await fill("Paid by Alex","50.00");
+ await page.getByLabel("Include Browser owner",{exact:true}).uncheck();await page.getByLabel("Include Alex",{exact:true}).uncheck();
+ await click("Add expense");await visible("Sam pays Browser owner: ₹50.00");
+ await click("Use direct repayments");await visible("Alex pays Browser owner: ₹50.00");await visible("Sam pays Alex: ₹50.00");
+ assert.equal(await page.getByText("Sam pays Browser owner: ₹50.00",{exact:true}).count(),0);
+ await click("Overview");await visible("You are owed: ₹50.00");
+ await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("You are owed: ₹50.00");
+ await click("Groups");await click("Open group: Repayment chain");await visible("Sam pays Alex: ₹50.00");
+ await click("Use simplified repayments");await visible("Sam pays Browser owner: ₹50.00");
+ await click("Settings");await click("Undo last change");await page.getByRole("button",{name:"Undo last change",exact:true}).waitFor();
+ await click("Groups");await click("Open group: Repayment chain");await visible("Sam pays Alex: ₹50.00");await visible("Alex pays Browser owner: ₹50.00");
  await click("Settings");await page.locator('[data-view="settings"]').waitFor();await visible("Offline access ready.");
 
  console.log("PASS "+engine+": onboarding, expense, responsive themes, offline reload, settlement and persistence");

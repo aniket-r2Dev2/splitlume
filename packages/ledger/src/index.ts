@@ -151,6 +151,43 @@ export function simplify(input: ReadonlyMap<string, number>): Transfer[] {
   return transfers;
 }
 
+/**
+ * Net bilateral obligations without rerouting between participants across entries.
+ * Each expense matches its own net payers and debtors deterministically.
+ * Recorded settlements reduce the corresponding pair (overpayment reverses it).
+ * BigInt preserves gross pair totals even when safe net balances hide large cycles.
+ */
+export function directRepayments(personIds:readonly string[],entries:readonly Entry[]):Transfer[]{
+  balances(personIds,entries);
+  const pairs=new Map<string,Map<string,bigint>>();
+  const record=(from:string,to:string,amount:number)=>{
+    const [a,b]=compare(from,to)<0?[from,to]:[to,from];
+    let row=pairs.get(a);
+    if(!row){row=new Map();pairs.set(a,row)}
+    row.set(b,(row.get(b)??0n)+(from===a?1n:-1n)*BigInt(amount));
+  };
+  for(const entry of entries){
+    if(entry.kind==="settlement"){record(entry.to,entry.from,entry.amount);continue}
+    const net=new Map<string,number>();
+    for(const p of entry.payers)net.set(p.personId,p.amount);
+    for(const p of entry.shares)net.set(p.personId,(net.get(p.personId)??0)-p.amount);
+    for(const t of simplify(net))record(t.from,t.to,t.amount);
+  }
+  const transfers:Transfer[]=[];
+  const max=BigInt(Number.MAX_SAFE_INTEGER);
+  for(const [a,row] of [...pairs].sort(([a],[b])=>compare(a,b))){
+    for(const [b,value] of [...row].sort(([a],[b])=>compare(a,b))){
+      let remaining=value<0n?-value:value;
+      const [from,to]=value<0n?[b,a]:[a,b];
+      while(remaining>0n){
+        const amount=remaining>max?max:remaining;
+        transfers.push({from,to,amount:Number(amount)});remaining-=amount;
+      }
+    }
+  }
+  return transfers;
+}
+
 /** Pure snapshot replacement. Persistence and undo history are the storage layer's responsibility. */
 export function replaceEntry(entries: readonly Entry[], replacement: Entry): Entry[] {
   unique(entries.map(e => e.id));
