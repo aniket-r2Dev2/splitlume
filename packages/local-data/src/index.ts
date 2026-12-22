@@ -2,7 +2,7 @@ import { balances, directRepayments, type Entry } from "../../ledger/src/index.j
 import { Vault, type RecordStore } from "../../vault/src/index.js";
 
 export type Person = { id: string; name: string };
-export type Group = { id: string; name: string; currency: string; people: Person[]; entries: Entry[]; archived?: true; directRepayments?: true };
+export type Group = { id: string; name: string; currency: string; people: Person[]; entries: Entry[]; archived?: true; directRepayments?: true; friend?: true };
 export type Snapshot = { profile: Person; groups: Group[] };
 export type LocalData = { version: 1; current: Snapshot; undo: Snapshot[] };
 const LIMIT = 20;
@@ -10,6 +10,7 @@ const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "o
 const fields = (x: Record<string, unknown>, keys: string[]) => Object.keys(x).length === keys.length && keys.every(k => Object.hasOwn(x,k));
 const label = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 120 && x.trim() === x;
 const ident = (x: unknown): x is string => label(x);
+const friendNameKey=(name:string)=>name.normalize("NFC").toLowerCase();
 function person(x: unknown): x is Person {
   return obj(x) && fields(x,["id","name"]) && ident(x.id) && label(x.name);
 }
@@ -27,12 +28,23 @@ function entry(x: unknown): x is Entry {
   return x.kind === "settlement" && fields(x,["id","kind","amount","from","to"]) && ident(x.from) && ident(x.to);
 }
 function group(x: unknown): x is Group {
-  if (!obj(x) || !fields(x,["id","name","currency","people","entries",...(Object.hasOwn(x,"archived")?["archived"]:[]),...(Object.hasOwn(x,"directRepayments")?["directRepayments"]:[])]) || (Object.hasOwn(x,"archived") && x.archived!==true) || (Object.hasOwn(x,"directRepayments") && x.directRepayments!==true) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(person) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
+  if (!obj(x) || !fields(x,["id","name","currency","people","entries",...(Object.hasOwn(x,"archived")?["archived"]:[]),...(Object.hasOwn(x,"directRepayments")?["directRepayments"]:[]),...(Object.hasOwn(x,"friend")?["friend"]:[])]) || (Object.hasOwn(x,"friend") && x.friend!==true) || (Object.hasOwn(x,"archived") && x.archived!==true) || (Object.hasOwn(x,"directRepayments") && x.directRepayments!==true) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(person) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
   try { balances(x.people.map(p=>p.id),x.entries); return true; } catch { return false; }
 }
 function snapshot(x: unknown): x is Snapshot {
   if (!obj(x) || !fields(x,["profile","groups"]) || !person(x.profile) || !Array.isArray(x.groups) || !x.groups.every(group)) return false;
-  return new Set(x.groups.map(g=>g.id)).size === x.groups.length;
+  if (new Set(x.groups.map(g=>g.id)).size !== x.groups.length) return false;
+  const profile=x.profile;
+  const friends=new Set<string>(),names=new Set<string>();
+  for(const g of x.groups){
+    if(!g.friend)continue;
+    const [owner,friend]=g.people;
+    if(g.currency!=="INR" || g.directRepayments || g.people.length!==2 ||
+       owner?.id!==profile.id || owner.name!==profile.name || !friend ||
+       friend.id===profile.id || friend.name!==g.name || friends.has(friend.id) || names.has(friendNameKey(friend.name)))return false;
+    friends.add(friend.id);names.add(friendNameKey(friend.name));
+  }
+  return true;
 }
 export function validateLocalData(x: unknown): x is LocalData {
   return obj(x) && fields(x,["version","current","undo"]) && x.version===1 && snapshot(x.current) && Array.isArray(x.undo) && x.undo.length<=LIMIT && x.undo.every(snapshot) && x.undo.every(s=>s.profile.id===(x.current as Snapshot).profile.id);
@@ -122,17 +134,29 @@ export class LocalRepository {
       const group=d.groups.find(g=>g.id===id);
       if(!group)throw new Error("Group missing");
       if(group.archived)throw new Error("Restore archived group before editing");
+      const friend=group.friend, ids=group.people.map(p=>p.id);
       edit(group);
+      if(group.friend!==friend || (friend && (group.people.length!==2 || group.people.some((p,i)=>p.id!==ids[i]))))throw new Error("Friend ledger identity cannot change");
+    });
+  }
+  /** A friend is a private two-person INR ledger, not an authenticated remote account. */
+  async createFriend(name:string):Promise<void>{
+    await this.change(d=>{
+      if(!label(name))throw new Error("Invalid friend name");
+      if(d.groups.some(g=>g.friend&&friendNameKey(g.name)===friendNameKey(name)))throw new Error("Friend name already exists");
+      d.groups.push({id:crypto.randomUUID(),name,currency:"INR",people:[{...d.profile},{id:crypto.randomUUID(),name}],entries:[],friend:true});
     });
   }
   async renameGroup(id:string,name:string): Promise<void> {
     await this.changeGroup(id,group=>{
       if(!label(name))throw new Error("Invalid group name");
       group.name=name;
+      if(group.friend)group.people[1]!.name=name;
     });
   }
   async setDirectRepayments(id:string,direct:boolean):Promise<void>{
     await this.changeGroup(id,group=>{
+      if(group.friend)throw new Error("Friend ledgers use two-person net balances");
       if(typeof direct!=="boolean"||!!group.directRepayments===direct)throw new Error("Invalid repayment mode transition");
       if(direct)group.directRepayments=true;else delete group.directRepayments;
     });

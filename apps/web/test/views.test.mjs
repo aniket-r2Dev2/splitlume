@@ -46,3 +46,29 @@ test("archived groups remain in dashboard totals and activity without altering f
  assert.deepEqual(activityRows(archived),activityRows(snapshot));
  assert.ok(renderToStaticMarkup(createElement(Overview,{snapshot:archived})).includes("You are owed: ₹100.01"));
 });
+
+test("friend ledger appears once in balances and distinctly in activity, including archived friends",()=>{
+ const friend={...group("f","INR","a",100),name:"Bob",friend:true,archived:true};
+ const regular={...group("g","INR","b",200),name:"Bob"};
+ const s={profile,groups:[friend,regular]};
+ assert.deepEqual([...balanceTotals(s)],[["INR",{owed:100n,owes:200n}]]);
+ assert.deepEqual(activityRows(s).map(r=>r.group),["Friend: Bob","Bob"]);
+ assert.ok(renderToStaticMarkup(createElement(Activity,{snapshot:s})).includes("Friend: Bob"));
+});
+
+test("friend list and detail distinguish direct ledgers from groups and disambiguate identical person names",async()=>{
+ const {Groups}=await import("../.test-build/apps/web/src/group-views.js");
+ const friend={id:"friend",name:profile.name,currency:"INR",people:[profile,{id:"friend-person",name:profile.name}],entries:[],friend:true};
+ const regular={...group("regular","INR","a",100),name:profile.name};
+ const props={snapshot:{profile,groups:[regular,friend]},selected:null,editing:null,actions:{}};
+ const list=renderToStaticMarkup(createElement(Groups,props));
+ assert.ok(list.includes("Open group: &lt;Alice&gt;"));
+ assert.ok(list.includes("Open friend: &lt;Alice&gt;"));
+ assert.ok(list.includes("Settled up"));
+ const detail=renderToStaticMarkup(createElement(Groups,{...props,selected:friend.id}));
+ assert.ok(detail.includes("Paid by &lt;Alice&gt; (you)"));
+ assert.ok(detail.includes("Paid by &lt;Alice&gt; (friend)"));
+ assert.ok(detail.includes("One-to-one entries"));
+ assert.ok(!detail.includes("Add participant"));
+ assert.ok(!detail.includes("Use direct repayments"));
+});

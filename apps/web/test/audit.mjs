@@ -29,6 +29,8 @@ try{
  await click("Edit expense: Dinner");await page.getByRole("button",{name:"Save expense",exact:true}).waitFor();await audit("Expense edit");
  await click("Archive group");await page.getByRole("button",{name:"Restore group",exact:true}).waitFor();await audit("Archived group");
  await click("Back to groups");await page.getByRole("button",{name:"Open archived group: Audit trip",exact:true}).waitFor();await audit("Archived list");
+ await fill("Friend name","Taylor");await click("Add friend");await page.getByRole("button",{name:"Open friend: Taylor",exact:true}).waitFor();await audit("Friends list");
+ await click("Open friend: Taylor");await page.getByLabel("Paid by Taylor",{exact:true}).waitFor();await audit("Friend detail");
  await click("Activity");await heading("Activity");await audit("Activity");
  await click("Settings");await heading("Settings");await audit("Settings");
  await click("Lock vault");await heading("Welcome back");await audit("Unlock");

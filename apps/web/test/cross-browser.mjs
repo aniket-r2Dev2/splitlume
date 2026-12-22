@@ -169,5 +169,36 @@ try{
  await click("Groups");await click("Open group: Repayment chain");await visible("Sam pays Alex: ₹50.00");await visible("Alex pays Browser owner: ₹50.00");
  await click("Settings");await page.locator('[data-view="settings"]').waitFor();await visible("Offline access ready.");
 
+ // Friends are separate local two-person ledgers, even while the origin is unreachable.
+ await click("Groups");await fill("Friend name","Taylor");await click("Add friend");await click("Open friend: Taylor");
+ assert.equal(await page.getByRole("button",{name:"Add participant",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Remove Taylor",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Use direct repayments",exact:true}).count(),0);
+ await fill("Description","Coffee");await fill("Total amount (₹)","80.00");await fill("Paid by Browser owner","80.00");
+ await click("Add expense");await visible("Taylor pays Browser owner: ₹40.00");
+ await fill("Description","Snack");await fill("Total amount (₹)","20.00");await fill("Paid by Taylor","20.00");
+ await click("Add expense");await visible("Taylor pays Browser owner: ₹30.00");
+ await click("Edit expense: Snack");await fill("Total amount (₹)","40.00");await fill("Paid by Taylor","40.00");await fill("Share for Browser owner","20.00");await fill("Share for Taylor","20.00");
+ await click("Save expense");await visible("Taylor pays Browser owner: ₹20.00");
+ await click("Back to groups");await visible("You are owed ₹20.00");
+ await fill("Friend name","TAYLOR");await click("Add friend");await visible("Could not add friend. Use a distinct name or open an existing friend.");
+ await click("Open friend: Taylor");await fill("New friend name","Taylor updated");await click("Rename friend");
+ await page.getByRole("heading",{name:"Taylor updated",exact:true}).waitFor();
+ await fill("Settlement amount (₹)","5.00");await click("Record settlement");await visible("Taylor updated pays Browser owner: ₹15.00");
+ assert.equal(await page.getByRole("button",{name:"Delete friend",exact:true}).isDisabled(),true);
+ await click("Archive friend");await visible("Archived friend. Restore to edit or settle balances.");
+ assert.equal(await page.getByRole("button",{name:"Record settlement",exact:true}).count(),0);
+ await click("Overview");await visible("You are owed: ₹65.00");
+ await click("Activity");await visible("Friend: Taylor updated · Coffee · ₹80.00");await visible("Friend: Taylor updated · Settlement · ₹5.00");
+ await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
+ await visible("You are owed: ₹65.00");await click("Groups");await click("Open archived friend: Taylor updated");await click("Restore friend");
+ await fill("Settlement amount (₹)","15.00");await click("Record settlement");await visible("Everyone is settled up.");
+ page.once("dialog",dialog=>dialog.accept());await click("Delete friend");await visible("No active friends yet.");
+ await click("Settings");await click("Undo last change");await page.getByRole("button",{name:"Undo last change",exact:true}).waitFor();
+ await click("Groups");await click("Open friend: Taylor updated");await visible("Everyone is settled up.");
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Friend detail overflow at "+width);
+ }
  console.log("PASS "+engine+": onboarding, expense, responsive themes, offline reload, settlement and persistence");
 }finally{await browser.close()}
