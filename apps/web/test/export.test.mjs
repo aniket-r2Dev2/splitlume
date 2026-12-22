@@ -14,3 +14,11 @@ test("archived group status survives JSON export and its allocations remain in C
  assert.deepEqual(JSON.parse(jsonExport(archived)).snapshot,archived);
  assert.equal(csvExport(archived),csvExport(snapshot));
 });
+
+test("friend identity is preserved in JSON and one-to-one allocations reconcile in existing CSV format",()=>{
+ const friend={...snapshot,groups:snapshot.groups.map(g=>({...g,friend:true,name:"Bob",people:[snapshot.profile,g.people[1]]}))};
+ assert.deepEqual(JSON.parse(jsonExport(friend)).snapshot,friend);
+ const csv=csvExport(friend);
+ assert.equal(csv.trimEnd().split("\r\n").length,6);
+ assert.ok(csv.includes('"share","b","Bob","51"'));assert.ok(csv.includes('"from","b","Bob","51"'));
+});

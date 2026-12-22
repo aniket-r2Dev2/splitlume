@@ -183,3 +183,68 @@ test("repayment preference is optional, strictly validated and preserved in encr
  await next.setDirectRepayments("g",false);assert.deepEqual(next.current(),before);
  await next.undo();assert.deepEqual(next.current(),direct);
 });
+
+test("one-to-one ledgers preserve stable identities, exact balances, archive and durable undo",async t=>{
+ const {store,repo}=await fixture(t);
+ const owner=repo.current().profile;
+ await repo.createFriend("Alex");
+ const friend=repo.current().groups[0], other=friend.people[1];
+ assert.deepEqual(friend,{id:friend.id,name:"Alex",currency:"INR",people:[owner,other],entries:[],friend:true});
+ assert.notEqual(owner.id,other.id);
+ const raw=store.raw;
+ for(const name of [""," "," padded","x".repeat(121),"alex"])await assert.rejects(repo.createFriend(name));
+ await assert.rejects(repo.changeGroup(friend.id,g=>g.people.push({id:"third",name:"Third"})),/Friend ledger identity/);
+ await assert.rejects(repo.changeGroup(friend.id,g=>{delete g.friend}),/Friend ledger identity/);
+ await assert.rejects(repo.changeGroup(friend.id,g=>g.people[1].id="replacement"),/Friend ledger identity/);
+ await assert.rejects(repo.setDirectRepayments(friend.id,true),/Friend ledgers/);
+ assert.equal(store.raw,raw);
+ await repo.change(s=>s.groups.push({...group,name:"Alex"})); // Same-named group remains distinct.
+ await repo.changeGroup(friend.id,g=>g.entries.push({kind:"expense",id:"expense",amount:1001,payers:[{personId:owner.id,amount:1001}],shares:[{personId:owner.id,amount:501},{personId:other.id,amount:500}]}));
+ await repo.changeGroup(friend.id,g=>g.entries.push({kind:"settlement",id:"partial",from:other.id,to:owner.id,amount:200}));
+ assert.equal(balances([owner.id,other.id],repo.current().groups[0].entries).get(owner.id),300);
+ await assert.rejects(repo.deleteGroup(friend.id),/Settle all/);
+ await repo.renameGroup(friend.id,"Alex updated");await repo.renameProfile("Renamed owner");
+ const renamed=repo.current().groups[0];
+ assert.equal(renamed.name,"Alex updated");assert.deepEqual(renamed.people,[{id:owner.id,name:"Renamed owner"},{id:other.id,name:"Alex updated"}]);
+ assert.equal(renamed.entries.length,2);
+ await repo.setGroupArchived(friend.id,true);
+ await assert.rejects(repo.createFriend("ALEX UPDATED"),/already exists/);
+ await assert.rejects(repo.changeGroup(friend.id,g=>g.entries=[]),/Restore archived/);
+ const archived=repo.current();
+ const backup=await repo.backup();assert.ok(!backup.includes("Alex updated"));
+ const restored=new LocalRepository(new Store());t.after(()=>restored.lock());
+ await restored.restore(backup,pass);await restored.unlock(pass);assert.deepEqual(restored.current(),archived);
+ const next=new LocalRepository(store);t.after(()=>next.lock());await next.unlock(pass);
+ assert.deepEqual(next.current(),archived);
+ await next.setGroupArchived(friend.id,false);
+ await next.changeGroup(friend.id,g=>g.entries.push({kind:"settlement",id:"full",from:other.id,to:owner.id,amount:300}));
+ const settled=next.current();assert.ok(isGroupSettled(settled.groups[0]));
+ await next.deleteGroup(friend.id);assert.equal(next.current().groups.length,1);
+ await next.undo();assert.deepEqual(next.current(),settled);
+});
+
+test("friend schema rejects malformed current and undo ledgers without rejecting historical regular groups",()=>{
+ const profile={id:"a",name:"Alice"};
+ const friend={...group,name:"Bob",friend:true};
+ const current={profile,groups:[friend]};
+ const base={version:1,current,undo:[]};
+ assert.ok(validateLocalData(base));
+ assert.ok(validateLocalData({...base,current:{profile,groups:[group]},undo:[current]}));
+ const malformed=[
+  {...friend,friend:false},{...friend,friend:null},{...friend,friend:"true"},{...friend,friend:undefined},
+  {...friend,currency:"USD"},{...friend,directRepayments:true},
+  {...friend,people:[profile]},{...friend,people:[...friend.people,{id:"c",name:"Third"}]},
+  {...friend,people:[{id:"other",name:"Alice"},friend.people[1]]},
+  {...friend,people:[{id:"a",name:"Wrong"},friend.people[1]]},
+  {...friend,people:[friend.people[1],profile]},
+  {...friend,people:[profile,{id:"a",name:"Bob"}]},
+  {...friend,name:"Not Bob"},
+  {...friend,entries:[{kind:"settlement",id:"invalid",from:"c",to:"a",amount:100}]}
+ ];
+ for(const g of malformed){
+  assert.equal(validateLocalData({...base,current:{profile,groups:[g]}}),false);
+  assert.equal(validateLocalData({...base,undo:[{profile,groups:[g]}]}),false);
+ }
+ const duplicates=[{...friend,id:"duplicate"},{...friend,id:"duplicate",name:"BOB",people:[profile,{id:"new",name:"BOB"}]}];
+ for(const duplicate of duplicates)assert.equal(validateLocalData({...base,current:{profile,groups:[friend,duplicate]}}),false);
+});

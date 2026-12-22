@@ -15,7 +15,7 @@ export function balanceTotals(s:Snapshot){
 export function activityRows(s:Snapshot){
  return s.groups.flatMap(group=>group.entries.map(entry=>({
   key:JSON.stringify([group.id,entry.id]),
-  group:group.name,
+  group:group.friend?"Friend: "+group.name:group.name,
   description:entry.kind==="expense"?entry.description??"Expense":"Settlement",
   amount:formatAmount(BigInt(entry.amount),group.currency)
  })));
