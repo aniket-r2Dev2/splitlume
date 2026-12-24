@@ -2,7 +2,8 @@ import { balances, directRepayments, type Entry } from "../../ledger/src/index.j
 import { Vault, type RecordStore } from "../../vault/src/index.js";
 
 export type Person = { id: string; name: string };
-export type Group = { id: string; name: string; currency: string; people: Person[]; entries: Entry[]; archived?: true; directRepayments?: true; friend?: true };
+export type GroupPerson = Person & { departed?: true };
+export type Group = { id: string; name: string; currency: string; people: GroupPerson[]; entries: Entry[]; archived?: true; directRepayments?: true; friend?: true };
 export type Snapshot = { profile: Person; groups: Group[] };
 export type LocalData = { version: 1; current: Snapshot; undo: Snapshot[] };
 const LIMIT = 20;
@@ -13,6 +14,28 @@ const ident = (x: unknown): x is string => label(x);
 const friendNameKey=(name:string)=>name.normalize("NFC").toLowerCase();
 function person(x: unknown): x is Person {
   return obj(x) && fields(x,["id","name"]) && ident(x.id) && label(x.name);
+}
+function groupPerson(x:unknown):x is GroupPerson {
+  return obj(x) && fields(x,["id","name",...(Object.hasOwn(x,"departed")?["departed"]:[])]) &&
+    ident(x.id) && label(x.name) && (!Object.hasOwn(x,"departed") || x.departed===true);
+}
+export function activePeople(g:Group):GroupPerson[]{return g.people.filter(p=>!p.departed)}
+export function entryReferences(e:Entry,id:string):boolean {
+  return e.kind==="expense"?e.payers.some(a=>a.personId===id)||e.shares.some(a=>a.personId===id):e.from===id||e.to===id;
+}
+export function entryHasDeparted(g:Group,e:Entry):boolean {
+  return g.people.some(p=>p.departed&&entryReferences(e,p.id));
+}
+/** In either repayment mode, departure requires clearing all bilateral obligations. */
+export function departureBlockers(g:Group):Set<string>{
+  const ids=g.people.map(p=>p.id);
+  const blocked=new Set([...balances(ids,g.entries)].filter(([,n])=>n!==0).map(([id])=>id));
+  for(const t of directRepayments(ids,g.entries)){blocked.add(t.from);blocked.add(t.to)}
+  return blocked;
+}
+export function canRemoveMember(g:Group,ownerId:string,id:string):boolean{
+  return !g.archived&&!g.friend&&id!==ownerId&&activePeople(g).length>1&&
+    g.people.some(p=>p.id===id&&!p.departed)&&!g.entries.some(e=>entryReferences(e,id));
 }
 function allocation(x: unknown): boolean {
   return obj(x) && fields(x,["personId","amount"]) && ident(x.personId) && Number.isSafeInteger(x.amount) && (x.amount as number)>=0;
@@ -28,8 +51,17 @@ function entry(x: unknown): x is Entry {
   return x.kind === "settlement" && fields(x,["id","kind","amount","from","to"]) && ident(x.from) && ident(x.to);
 }
 function group(x: unknown): x is Group {
-  if (!obj(x) || !fields(x,["id","name","currency","people","entries",...(Object.hasOwn(x,"archived")?["archived"]:[]),...(Object.hasOwn(x,"directRepayments")?["directRepayments"]:[]),...(Object.hasOwn(x,"friend")?["friend"]:[])]) || (Object.hasOwn(x,"friend") && x.friend!==true) || (Object.hasOwn(x,"archived") && x.archived!==true) || (Object.hasOwn(x,"directRepayments") && x.directRepayments!==true) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(person) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
-  try { balances(x.people.map(p=>p.id),x.entries); return true; } catch { return false; }
+  if (!obj(x) || !fields(x,["id","name","currency","people","entries",...(Object.hasOwn(x,"archived")?["archived"]:[]),...(Object.hasOwn(x,"directRepayments")?["directRepayments"]:[]),...(Object.hasOwn(x,"friend")?["friend"]:[])]) || (Object.hasOwn(x,"friend") && x.friend!==true) || (Object.hasOwn(x,"archived") && x.archived!==true) || (Object.hasOwn(x,"directRepayments") && x.directRepayments!==true) || !ident(x.id) || !label(x.name) || typeof x.currency !== "string" || !/^[A-Z]{3}$/.test(x.currency) || !Array.isArray(x.people) || !x.people.length || !x.people.every(groupPerson) || !Array.isArray(x.entries) || !x.entries.every(entry)) return false;
+  try {
+    balances(x.people.map(p=>p.id),x.entries);
+    const former=x.people.filter(p=>p.departed);
+    if(former.length){
+      if(x.friend || former.length===x.people.length)return false;
+      const blocked=departureBlockers(x as Group);
+      if(former.some(p=>blocked.has(p.id)))return false;
+    }
+    return true;
+  } catch { return false; }
 }
 function snapshot(x: unknown): x is Snapshot {
   if (!obj(x) || !fields(x,["profile","groups"]) || !person(x.profile) || !Array.isArray(x.groups) || !x.groups.every(group)) return false;
@@ -37,6 +69,7 @@ function snapshot(x: unknown): x is Snapshot {
   const profile=x.profile;
   const friends=new Set<string>(),names=new Set<string>();
   for(const g of x.groups){
+    if(g.people.some(p=>p.id===profile.id&&p.departed))return false;
     if(!g.friend)continue;
     const [owner,friend]=g.people;
     if(g.currency!=="INR" || g.directRepayments || g.people.length!==2 ||
@@ -52,6 +85,28 @@ export function validateLocalData(x: unknown): x is LocalData {
 export function isGroupSettled(group:Group):boolean {
   const ids=group.people.map(p=>p.id);
   return group.directRepayments?directRepayments(ids,group.entries).length===0:[...balances(ids,group.entries).values()].every(amount=>amount===0);
+}
+// Historical entries involving a departed member are immutable until a separate
+// explicit reactivation. Snapshot restore and undo intentionally restore past states.
+type MembershipChange={groupId:string;personId:string;departed:boolean};
+function protectDepartureHistory(previous:Snapshot,next:Snapshot,membership?:MembershipChange,deleting?:string):void{
+  for(const before of previous.groups){
+    const after=next.groups.find(g=>g.id===before.id);
+    if(!after){
+      if(before.people.some(p=>p.departed)&&before.id!==deleting)throw new Error("Use settled ledger deletion to remove departed member history");
+      continue;
+    }
+    const former=new Set([...before.people,...after.people].filter(p=>p.departed).map(p=>p.id));
+    if(!former.size)continue;
+    for(const id of former){
+      const old=before.people.find(p=>p.id===id),current=after.people.find(p=>p.id===id);
+      if(!old||!current||old.name!==current.name)throw new Error("Departed member identity must be retained");
+      if(!!old.departed!==!!current.departed && (membership?.groupId!==before.id || membership.personId!==id || membership.departed!==!!current.departed))throw new Error("Use explicit member departure or reactivation");
+    }
+    const ids=[...former];
+    const history=(g:Group)=>JSON.stringify(g.entries.filter(e=>ids.some(id=>entryReferences(e,id))));
+    if(history(before)!==history(after))throw new Error("Entries involving departed members are read-only");
+  }
 }
 export class LocalRepository {
   #vault: Vault<LocalData>;
@@ -106,6 +161,9 @@ export class LocalRepository {
     });
   }
   async change(edit:(draft:Snapshot)=>void): Promise<void> {
+    await this.#change(edit);
+  }
+  async #change(edit:(draft:Snapshot)=>void,membership?:MembershipChange,deleting?:string): Promise<void> {
     await this.#run(async epoch=>{
       if (!this.unlocked || !this.#data) throw new Error("Repository locked");
       const previous=this.#data;
@@ -115,6 +173,7 @@ export class LocalRepository {
       // Detach from caller references before asynchronous persistence.
       const data:LocalData=structuredClone({version:1,current:draft,undo:[...previous.undo,previous.current].slice(-LIMIT)});
       if (!validateLocalData(data)) throw new Error("Invalid local data");
+      protectDepartureHistory(previous.current,data.current,membership,deleting);
       await this.#vault.save(data);
       this.#accept(data,epoch);
     });
@@ -136,8 +195,28 @@ export class LocalRepository {
       if(group.archived)throw new Error("Restore archived group before editing");
       const friend=group.friend, ids=group.people.map(p=>p.id);
       edit(group);
+      if(group.id!==id)throw new Error("Group identity cannot change");
       if(group.friend!==friend || (friend && (group.people.length!==2 || group.people.some((p,i)=>p.id!==ids[i]))))throw new Error("Friend ledger identity cannot change");
     });
+  }
+  async removeUnusedMember(id:string,personId:string):Promise<void>{
+    await this.change(d=>{
+      const g=d.groups.find(g=>g.id===id);
+      if(!g||!canRemoveMember(g,d.profile.id,personId))throw new Error("Participant cannot be removed");
+      g.people=g.people.filter(p=>p.id!==personId);
+    });
+  }
+  async setMemberDeparted(id:string,personId:string,departed:boolean):Promise<void>{
+    await this.#change(d=>{
+      const g=d.groups.find(g=>g.id===id);
+      if(!g||g.archived||g.friend||personId===d.profile.id||typeof departed!=="boolean")throw new Error("Invalid member departure");
+      const p=g.people.find(p=>p.id===personId);
+      if(!p||!!p.departed===departed)throw new Error("Invalid member departure");
+      if(departed){
+        if(activePeople(g).length<2||departureBlockers(g).has(personId))throw new Error("Clear all member obligations before departure");
+        p.departed=true;
+      }else delete p.departed;
+    },{groupId:id,personId,departed});
   }
   /** A friend is a private two-person INR ledger, not an authenticated remote account. */
   async createFriend(name:string):Promise<void>{
@@ -170,13 +249,13 @@ export class LocalRepository {
     });
   }
   async deleteGroup(id:string): Promise<void> {
-    await this.change(d=>{
+    await this.#change(d=>{
       const group=d.groups.find(g=>g.id===id);
       if(!group)throw new Error("Group missing");
       if(group.archived)throw new Error("Restore archived group before deleting");
       if(!isGroupSettled(group))throw new Error("Settle all participant balances before deleting");
       d.groups=d.groups.filter(g=>g.id!==id);
-    });
+    },undefined,id);
   }
   async renameProfile(name:string): Promise<void> {
     await this.change(d=>{

@@ -27,6 +27,9 @@ try{
  await click("Open group: Audit trip");await fill("Participant name","Alex");await click("Add participant");await page.getByLabel("Include Alex",{exact:true}).waitFor();
  await fill("Description","Dinner");await fill("Total amount (₹)","100.00");await fill("Paid by Audit profile","100.00");await click("Add expense");await page.getByText("Alex pays Audit profile: ₹50.00",{exact:true}).waitFor();await audit("Expense detail");
  await click("Edit expense: Dinner");await page.getByRole("button",{name:"Save expense",exact:true}).waitFor();await audit("Expense edit");
+ await click("Cancel edit");await fill("Settlement amount (₹)","50.00");await click("Record settlement");
+ await page.getByText("Everyone is settled up.",{exact:true}).waitFor();
+ page.once("dialog",dialog=>dialog.accept());await click("Mark departed: Alex");await page.getByText("Alex (departed)",{exact:true}).waitFor();await audit("Departed member");
  await click("Archive group");await page.getByRole("button",{name:"Restore group",exact:true}).waitFor();await audit("Archived group");
  await click("Back to groups");await page.getByRole("button",{name:"Open archived group: Audit trip",exact:true}).waitFor();await audit("Archived list");
  await fill("Friend name","Taylor");await click("Add friend");await page.getByRole("button",{name:"Open friend: Taylor",exact:true}).waitFor();await audit("Friends list");

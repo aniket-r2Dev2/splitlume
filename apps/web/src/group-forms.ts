@@ -1,5 +1,5 @@
 import {equalSplit,weightedSplit,percentageSplit,adjustmentSplit,type Expense,type Settlement} from "../../../packages/ledger/src/index.js";
-import type {Group} from "../../../packages/local-data/src/index.js";
+import {activePeople,canRemoveMember,type Group} from "../../../packages/local-data/src/index.js";
 
 export function minor(text:string,allowZero=false):number{
  const t=text.trim();if(!t&&allowZero)return 0;
@@ -19,8 +19,9 @@ export function shareWeight(value:string):number{
 export function expenseFromForm(g:Group,data:FormData,id:string):Expense{
  if(g.currency!=="INR")throw Error("Unsupported currency");
  const amount=minor(text(data,"total"));
- const payers=g.people.map((p,i)=>({personId:p.id,amount:minor(text(data,"payer-"+i),true)})).filter(a=>a.amount>0);
- const chosen=g.people.flatMap((p,i)=>data.has("include-"+i)?[{p,i}]:[]);
+ const people=activePeople(g);
+ const payers=people.map((p,i)=>({personId:p.id,amount:minor(text(data,"payer-"+i),true)})).filter(a=>a.amount>0);
+ const chosen=people.flatMap((p,i)=>data.has("include-"+i)?[{p,i}]:[]);
  const mode=text(data,"mode");
  if(!["equal","exact","percentage","weighted","adjustment"].includes(mode))throw Error("Invalid split method");
  const shares=mode==="equal"?equalSplit(amount,chosen.map(a=>a.p.id)):
@@ -32,8 +33,10 @@ export function expenseFromForm(g:Group,data:FormData,id:string):Expense{
 }
 export function settlementFromForm(g:Group,data:FormData,id:string):Settlement{
  if(g.currency!=="INR")throw Error("Unsupported currency");
- return {kind:"settlement",id,from:text(data,"from"),to:text(data,"to"),amount:minor(text(data,"amount"))};
+ const from=text(data,"from"),to=text(data,"to"),people=activePeople(g);
+ if(!people.some(p=>p.id===from)||!people.some(p=>p.id===to))throw Error("Settlement requires active members");
+ return {kind:"settlement",id,from,to,amount:minor(text(data,"amount"))};
 }
 export function removable(g:Group,profileId:string,personId:string){
- return personId!==profileId&&!g.entries.some(e=>e.kind==="expense"?[...e.payers,...e.shares].some(a=>a.personId===personId):e.from===personId||e.to===personId);
+ return canRemoveMember(g,profileId,personId);
 }

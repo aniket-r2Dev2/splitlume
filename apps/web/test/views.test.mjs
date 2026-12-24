@@ -72,3 +72,19 @@ test("friend list and detail distinguish direct ledgers from groups and disambig
  assert.ok(!detail.includes("Add participant"));
  assert.ok(!detail.includes("Use direct repayments"));
 });
+
+test("departed member detail retains historical labels and excludes former members from new forms",async()=>{
+ const {Groups}=await import("../.test-build/apps/web/src/group-views.js");
+ const g={id:"old",name:"Old trip",currency:"INR",people:[profile,{id:"b",name:"Bob",departed:true}],entries:[
+  {kind:"expense",id:"e",description:"Dinner",amount:100,payers:[{personId:"a",amount:100}],shares:[{personId:"b",amount:100}]},
+  {kind:"settlement",id:"s",from:"b",to:"a",amount:100}
+ ]};
+ const props={snapshot:{profile,groups:[g]},selected:g.id,editing:null,actions:{}};
+ const html=renderToStaticMarkup(createElement(Groups,props));
+ assert.ok(html.includes("Bob (departed)"));assert.ok(html.includes("Reactivate Bob"));
+ assert.ok(html.includes("Read-only: departed member history."));assert.ok(html.includes("Dinner"));
+ assert.ok(!html.includes("Paid by Bob"));assert.ok(!html.includes("Include Bob"));
+ assert.ok(!html.includes("Edit expense: Dinner"));assert.ok(!html.includes("Delete entry: Settlement"));
+ assert.ok(!html.includes("Record settlement"));
+ assert.ok(renderToStaticMarkup(createElement(Groups,{...props,selected:null})).includes("1 active member · 2 entries"));
+});
