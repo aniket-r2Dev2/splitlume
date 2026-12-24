@@ -7,7 +7,7 @@ import type { Tab, ScreenContent } from "./shell.js";
 import type {GroupActions} from "./group-views.js";
 import type {SettingsActions} from "./settings-view.js";
 import {authCopy,passphraseMin,passphraseMax,type AuthActions} from "./auth-contract.js";
-import {expenseFromForm,settlementFromForm,removable} from "./group-forms.js";
+import {expenseFromForm,settlementFromForm} from "./group-forms.js";
 const root=document.querySelector<HTMLDivElement>("#app")!;
 let shell:typeof import("./shell.js")|undefined;
 async function ensureShell(){shell??=await import("./shell.js")}
@@ -58,7 +58,10 @@ const groupActions:GroupActions={
  rename:(id,name)=>void run(()=>repo.renameGroup(id,name),"Could not rename ledger. Check its name or unlock again."),
  deleteGroup:id=>{if(confirm("Delete this settled ledger and its entries? You can undo the deletion in Settings while it remains in the last 20 changes."))void run(async()=>{await repo.deleteGroup(id);selectedGroup=null;editing=null},"Could not delete group. Settle all participant balances first.")},
  add:(id,name)=>void run(()=>updateGroup(id,g=>{if(g.friend)throw Error("Friend ledgers have exactly two participants");g.people.push({id:crypto.randomUUID(),name})}),saveFailure),
- remove:(id,person)=>{if(confirm("Remove this participant?"))void run(()=>repo.change(d=>{const g=d.groups.find(g=>g.id===id);if(!g||g.archived||g.friend||!removable(g,d.profile.id,person))throw Error("Participant cannot be removed");g.people=g.people.filter(p=>p.id!==person)}))},
+ remove:(id,person)=>{if(confirm("Remove this participant?"))void run(()=>repo.removeUnusedMember(id,person))},
+ departure:(id,person,departed)=>{
+  if(confirm(departed?"Mark this settled member as departed? Their historical entries are preserved and read-only until reactivation.":"Reactivate this member for new expenses and settlements?"))void run(async()=>{await repo.setMemberDeparted(id,person,departed);editing=null},"Could not change membership. Clear all member obligations and restore archived groups first.");
+ },
  edit:id=>{editing=id;if(id){render();document.querySelector<HTMLInputElement>("#expense-description")?.focus()}else navigate()},
  save:(group,entry,data)=>void run(async()=>{await updateGroup(group,g=>{const expense=expenseFromForm(g,data,entry??crypto.randomUUID());g.entries=entry?replaceEntry(g.entries,expense):[...g.entries,expense]});editing=null},saveFailure),
  settle:(group,data)=>void run(()=>updateGroup(group,g=>{g.entries.push(settlementFromForm(g,data,crypto.randomUUID()))}),saveFailure),

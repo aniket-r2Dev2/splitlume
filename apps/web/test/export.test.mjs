@@ -22,3 +22,9 @@ test("friend identity is preserved in JSON and one-to-one allocations reconcile 
  assert.equal(csv.trimEnd().split("\r\n").length,6);
  assert.ok(csv.includes('"share","b","Bob","51"'));assert.ok(csv.includes('"from","b","Bob","51"'));
 });
+
+test("departed participant metadata survives JSON without changing historical CSV allocations",()=>{
+ const departed={...snapshot,groups:snapshot.groups.map(g=>({...g,people:g.people.map(p=>p.id==="b"?{...p,departed:true}:p)}))};
+ assert.deepEqual(JSON.parse(jsonExport(departed)).snapshot,departed);
+ assert.equal(csvExport(departed),csvExport(snapshot));
+});

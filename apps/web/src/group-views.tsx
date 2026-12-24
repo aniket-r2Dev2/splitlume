@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {Field,Money,Submit,capture} from "./fields.js";
-import {isGroupSettled,type Group,type Snapshot} from "../../../packages/local-data/src/index.js";
+import {activePeople,departureBlockers,entryHasDeparted,isGroupSettled,type Group,type Snapshot} from "../../../packages/local-data/src/index.js";
 import {balances,simplify,directRepayments,type Expense,type Transfer} from "../../../packages/ledger/src/index.js";
 import {formatAmount as format} from "./presentation.js";
 import {decimal,today,text,removable} from "./group-forms.js";
@@ -10,22 +10,26 @@ export type GroupActions={
  open:(id:string)=>void;back:()=>void;create:(name:string)=>void;createFriend:(name:string)=>void;add:(id:string,name:string)=>void;
  repaymentMode:(id:string,direct:boolean)=>void;
  archive:(id:string,archived:boolean)=>void;rename:(id:string,name:string)=>void;deleteGroup:(id:string)=>void;
- remove:(id:string,person:string)=>void;edit:(id:string|null)=>void;
+ remove:(id:string,person:string)=>void;departure:(id:string,person:string,departed:boolean)=>void;edit:(id:string|null)=>void;
  save:(group:string,entry:string|null,data:FormData)=>void;
  settle:(group:string,data:FormData)=>void;deleteEntry:(group:string,entry:string)=>void;
 };
 export type GroupScreen={snapshot:Snapshot;selected:string|null;editing:string|null;actions:GroupActions};
+function groupSummary(g:Group){
+ const count=activePeople(g).length;
+ return count+" active "+(count===1?"member":"members")+" · "+g.entries.length+" "+(g.entries.length===1?"entry":"entries");
+}
 function GroupList({snapshot,actions}:GroupScreen){
  const active=snapshot.groups.filter(g=>!g.archived&&!g.friend),archived=snapshot.groups.filter(g=>g.archived&&!g.friend);
  const friends=snapshot.groups.filter(g=>!g.archived&&g.friend),archivedFriends=snapshot.groups.filter(g=>g.archived&&g.friend);
  const friendRow=(g:Group)=>{const amount=balances(g.people.map(p=>p.id),g.entries).get(snapshot.profile.id)??0;return <div className="group" key={g.id}><strong>{g.name}</strong><span className="muted">{amount===0?"Settled up":amount>0?"You are owed "+format(BigInt(amount),g.currency):"You owe "+format(-BigInt(amount),g.currency)}</span><button type="button" aria-label={(g.archived?"Open archived friend: ":"Open friend: ")+g.name} onClick={()=>actions.open(g.id)}>{g.archived?"Open archived friend":"Open friend"}</button></div>};
  return <><Panel title="Your groups">
-  {active.map(g=><div className="group" key={g.id}><strong>{g.name}</strong><span className="muted">{g.people.length+" members · "+g.entries.length+" entries"}</span><button type="button" aria-label={"Open group: "+g.name} onClick={()=>actions.open(g.id)}>Open group</button></div>)}
+  {active.map(g=><div className="group" key={g.id}><strong>{g.name}</strong><span className="muted">{groupSummary(g)}</span><button type="button" aria-label={"Open group: "+g.name} onClick={()=>actions.open(g.id)}>Open group</button></div>)}
   {!active.length&&<p className="muted">{archived.length?"No active groups.":"No groups yet."}</p>}
   <form className="form" onSubmit={e=>actions.create(text(capture(e),"name").trim())}><Field label="Group name" name="name"/><Submit>Create group</Submit></form>
  </Panel>
  {archived.length>0&&<Panel title="Archived groups"><p className="muted">Archived groups still count toward your balances and activity.</p>
-  {archived.map(g=><div className="group" key={g.id}><strong>{g.name}</strong><span className="muted">{g.people.length+" members · "+g.entries.length+" entries"}</span><button type="button" aria-label={"Open archived group: "+g.name} onClick={()=>actions.open(g.id)}>Open archived group</button></div>)}
+  {archived.map(g=><div className="group" key={g.id}><strong>{g.name}</strong><span className="muted">{groupSummary(g)}</span><button type="button" aria-label={"Open archived group: "+g.name} onClick={()=>actions.open(g.id)}>Open archived group</button></div>)}
  </Panel>}
  <Panel title="Friends">
   <p className="muted">Keep one-to-one expenses separate from groups. Friends are local records, not shared accounts. Use distinct names for each friend, including archived friends.</p>
@@ -41,15 +45,16 @@ function personName(g:Group,id:string){
  return g.friend&&g.people[0]?.name===g.people[1]?.name?p.name+(id===g.people[0]?.id?" (you)":" (friend)"):p.name;
 }
 function ExpenseForm({group:g,edit,actions}:{group:Group;edit:Expense|undefined;actions:GroupActions}){
+ const people=activePeople(g);
  const [mode,setMode]=useState(edit?"exact":"equal");
- const [included,setIncluded]=useState(()=>g.people.map(p=>edit?edit.shares.some(a=>a.personId===p.id):true));
+ const [included,setIncluded]=useState(()=>people.map(p=>edit?edit.shares.some(a=>a.personId===p.id):true));
  return <form className="panel" onSubmit={e=>actions.save(g.id,edit?.id??null,capture(e))}>
   <h2>{edit?"Edit expense":"Add expense"}</h2>
   <Field label="Description" id="expense-description" name="description" defaultValue={edit?.description??""}/>
   <Field label="Expense date" name="date" type="date" defaultValue={edit?.date??today()}/>
   <Money label="Total amount (₹)" name="total" defaultValue={edit?decimal(edit.amount):""}/>
   <fieldset><legend>Amounts paid</legend><p className="muted">Payments must equal the total amount.</p>
-   {g.people.map((p,i)=><Money key={p.id} label={"Paid by "+personName(g,p.id)} name={"payer-"+i} required={false} defaultValue={edit?decimal(edit.payers.find(a=>a.personId===p.id)?.amount??0):""}/>)}
+   {people.map((p,i)=><Money key={p.id} label={"Paid by "+personName(g,p.id)} name={"payer-"+i} required={false} defaultValue={edit?decimal(edit.payers.find(a=>a.personId===p.id)?.amount??0):""}/>)}
   </fieldset>
   <label><span id="split-method-label">Split method</span><select aria-labelledby="split-method-label" name="mode" value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="equal">Equal split</option><option value="exact">Custom amounts</option><option value="percentage">Percentages</option><option value="weighted">Weighted shares</option><option value="adjustment">Adjustments</option></select></label>
   <fieldset><legend>Participants and shares</legend>
@@ -57,7 +62,7 @@ function ExpenseForm({group:g,edit,actions}:{group:Group;edit:Expense|undefined;
    {mode==="weighted"&&<p className="muted">Enter positive whole-number shares, for example 3 and 2. Rounding uses the largest remainder.</p>}
    {mode==="adjustment"&&<p className="muted">Enter extra amounts for selected participants. The remaining total is divided equally. Extras must not exceed the total.</p>}
    {edit&&<p className="muted">Existing expenses open as exact amounts to preserve their recorded allocation.</p>}
-   {g.people.map((p,i)=>{const show=mode==="exact"&&included[i];return <div className="share-fields" key={p.id}>
+   {people.map((p,i)=>{const show=mode==="exact"&&included[i];return <div className="share-fields" key={p.id}>
     <label className="check"><input type="checkbox" name={"include-"+i} checked={included[i]??false} onChange={e=>{const checked=e.currentTarget.checked;setIncluded(prev=>prev.map((v,index)=>index===i?checked:v))}}/>{"Include "+personName(g,p.id)}</label>
     <div hidden={!show}><Money label={"Share for "+personName(g,p.id)} name={"share-"+i} disabled={!show} required={!!show} defaultValue={edit?decimal(edit.shares.find(a=>a.personId===p.id)?.amount??0):""}/></div>
     {mode==="percentage"&&included[i]&&<Field label={"Percentage for "+personName(g,p.id)} name={"percent-"+i} inputMode="decimal"/>}
@@ -70,9 +75,10 @@ function ExpenseForm({group:g,edit,actions}:{group:Group;edit:Expense|undefined;
  </form>;
 }
 function SettlementForm({group:g,suggestion,actions}:{group:Group;suggestion:Transfer|undefined;actions:GroupActions}){
+ const people=activePeople(g);
  return <form className="form" onSubmit={e=>actions.settle(g.id,capture(e))}>
-  <label><span id="settlement-from-label">Paid by</span><select aria-labelledby="settlement-from-label" name="from" defaultValue={suggestion?.from??g.people[0]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{personName(g,p.id)}</option>)}</select></label>
-  <label><span id="settlement-to-label">Paid to</span><select aria-labelledby="settlement-to-label" name="to" defaultValue={suggestion?.to??g.people[1]!.id}>{g.people.map(p=><option key={p.id} value={p.id}>{personName(g,p.id)}</option>)}</select></label>
+  <label><span id="settlement-from-label">Paid by</span><select aria-labelledby="settlement-from-label" name="from" defaultValue={suggestion?.from??people[0]!.id}>{people.map(p=><option key={p.id} value={p.id}>{personName(g,p.id)}</option>)}</select></label>
+  <label><span id="settlement-to-label">Paid to</span><select aria-labelledby="settlement-to-label" name="to" defaultValue={suggestion?.to??people[1]!.id}>{people.map(p=><option key={p.id} value={p.id}>{personName(g,p.id)}</option>)}</select></label>
   <Money label="Settlement amount (₹)" name="amount" defaultValue={suggestion?decimal(suggestion.amount):""}/>
   <Submit>Record settlement</Submit>
  </form>;
@@ -98,13 +104,19 @@ function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScree
  const current=balances(g.people.map(p=>p.id),g.entries);
  const suggestions=g.directRepayments?directRepayments(g.people.map(p=>p.id),g.entries):simplify(current);
  const byName=(id:string)=>personName(g,id);
- const edit=g.entries.find((e):e is Expense=>e.id===editing&&e.kind==="expense");
+ const edit=g.entries.find((e):e is Expense=>e.id===editing&&e.kind==="expense"&&!entryHasDeparted(g,e));
+ const people=activePeople(g),blocked=g.friend||g.archived?new Set<string>():departureBlockers(g);
  return <>
   <button type="button" onClick={actions.back}>Back to groups</button><h2>{g.name}</h2>
   {g.archived&&<p className="notice">{g.friend?"Archived friend. Restore to edit or settle balances.":"Archived group. Restore to edit or settle balances."}</p>}
   <Panel title={g.friend?"Friend balance":"Participants"}>
-   {g.people.map(p=><div className="group" key={p.id}><span>{p.name+(p.id===snapshot.profile.id?" (you)":"")}</span><strong>{format(BigInt(current.get(p.id)??0),g.currency)}</strong>
-    {!g.archived&&!g.friend&&removable(g,snapshot.profile.id,p.id)&&<button type="button" onClick={()=>actions.remove(g.id,p.id)}>{"Remove "+p.name}</button>}</div>)}
+   {g.people.map(p=><div className="group" key={p.id}><span>{p.name+(p.id===snapshot.profile.id?" (you)":p.departed?" (departed)":"")}</span><strong>{format(BigInt(current.get(p.id)??0),g.currency)}</strong>
+    {!g.archived&&!g.friend&&removable(g,snapshot.profile.id,p.id)&&<button type="button" onClick={()=>actions.remove(g.id,p.id)}>{"Remove "+p.name}</button>}
+    {!g.archived&&!g.friend&&p.id!==snapshot.profile.id&&(p.departed?
+      <button type="button" onClick={()=>actions.departure(g.id,p.id,false)}>{"Reactivate "+p.name}</button>:
+      !removable(g,snapshot.profile.id,p.id)&&<><button type="button" disabled={people.length<2||blocked.has(p.id)} onClick={()=>actions.departure(g.id,p.id,true)}>{"Mark departed: "+p.name}</button>
+      {blocked.has(p.id)&&<small className="muted">Clear all direct obligations before departure. {!g.directRepayments&&"Switch to direct repayments to see any remaining bilateral debts."}</small>}</>)}</div>)}
+   {!g.archived&&!g.friend&&g.people.some(p=>p.departed)&&<p className="muted">Departed members retain their history and are excluded from new expenses and settlements. Reactivate a member to edit their historical entries.</p>}
    {!g.archived&&!g.friend&&<form className="form" onSubmit={e=>actions.add(g.id,text(capture(e),"name").trim())}><Field name="name" label="Participant name"/><Submit>Add participant</Submit></form>}
   </Panel>
   {g.currency!=="INR"?<p className="notice">Expense entry is currently available for INR groups only.</p>:<>
@@ -114,15 +126,16 @@ function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScree
     {g.directRepayments&&suggestions.length>0&&[...current.values()].every(n=>n===0)&&<p className="notice">Net balances are zero, but direct obligations remain.</p>}
     {!suggestions.length&&<p className="muted">Everyone is settled up.</p>}
     {suggestions.map((t,i)=><p key={JSON.stringify([t.from,t.to,i])}>{byName(t.from)+" pays "+byName(t.to)+": "+format(BigInt(t.amount),g.currency)}</p>)}
-    {!g.archived&&g.people.length>=2&&<SettlementForm group={g} suggestion={suggestions[0]} actions={actions}/>}
+    {!g.archived&&people.length>=2&&<SettlementForm group={g} suggestion={suggestions[0]} actions={actions}/>}
    </Panel>
    <Panel title={g.friend?"One-to-one entries":"Group entries"}>
     {!g.entries.length&&<p className="muted">No entries yet.</p>}
     {g.entries.map(e=><div className="entry" key={e.id}>
      <strong>{e.kind==="expense"?e.description??"Expense":"Settlement"}</strong><p>{format(BigInt(e.amount),g.currency)}</p>
      {e.kind==="expense"?<>{e.date&&<small>{e.date}</small>}<small>{"Paid: "+e.payers.map(a=>byName(a.personId)+" "+format(BigInt(a.amount),g.currency)).join(", ")}</small><small>{"Shares: "+e.shares.map(a=>byName(a.personId)+" "+format(BigInt(a.amount),g.currency)).join(", ")}</small>
-      {!g.archived&&<button type="button" aria-label={"Edit expense: "+(e.description??"Expense")} onClick={()=>actions.edit(e.id)}>Edit expense</button>}</>:<small>{byName(e.from)+" paid "+byName(e.to)}</small>}
-     {!g.archived&&<button type="button" aria-label={"Delete entry: "+(e.kind==="expense"?e.description??"Expense":"Settlement")} onClick={()=>actions.deleteEntry(g.id,e.id)}>Delete entry</button>}
+      {!g.archived&&!entryHasDeparted(g,e)&&<button type="button" aria-label={"Edit expense: "+(e.description??"Expense")} onClick={()=>actions.edit(e.id)}>Edit expense</button>}</>:<small>{byName(e.from)+" paid "+byName(e.to)}</small>}
+     {entryHasDeparted(g,e)&&<small className="muted">Read-only: departed member history.</small>}
+     {!g.archived&&!entryHasDeparted(g,e)&&<button type="button" aria-label={"Delete entry: "+(e.kind==="expense"?e.description??"Expense":"Settlement")} onClick={()=>actions.deleteEntry(g.id,e.id)}>Delete entry</button>}
     </div>)}
    </Panel>
   </>}

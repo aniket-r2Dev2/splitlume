@@ -48,3 +48,20 @@ test("adjusted expenses conserve totals and ignore excluded extras",()=>{
  assert.equal(balances(["a","b","c"],[e]).get("b"),-4000);
  for(const extra of ["100.02","-1","1.001","1e3"])assert.throws(()=>expenseFromForm(group,fields({...input,mode:"adjustment","extra-0":extra}),"e"));
 });
+
+test("departed participants are excluded from all expense splits and settlement selectors",()=>{
+ const g={...group,people:[group.people[0],{...group.people[1],departed:true},group.people[2]]};
+ for(const [mode,extra] of [
+  ["equal",{}],["exact",{"share-0":"50.01","share-1":"50.00"}],
+  ["percentage",{"percent-0":"50","percent-1":"50"}],["weighted",{"weight-0":"1","weight-1":"1"}],
+  ["adjustment",{"extra-0":"0","extra-1":"0"}]
+ ]){
+  const e=expenseFromForm(g,fields({...input,mode,...extra,"include-2":"on","payer-2":"99"}),"e");
+  assert.deepEqual(e.shares,[{personId:"a",amount:5001},{personId:"c",amount:5000}]);
+  assert.equal(e.payers.some(a=>a.personId==="b"),false);
+ }
+ assert.throws(()=>settlementFromForm(g,fields({from:"b",to:"a",amount:"1.00"}),"s"),/active members/);
+ assert.throws(()=>settlementFromForm(g,fields({from:"a",to:"b",amount:"1.00"}),"s"),/active members/);
+ assert.equal(settlementFromForm(g,fields({from:"c",to:"a",amount:"1.00"}),"s").from,"c");
+ assert.ok(!removable(g,"a","b"));assert.ok(!removable(g,"a","missing"));
+});

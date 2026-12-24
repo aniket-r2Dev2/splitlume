@@ -248,3 +248,103 @@ test("friend schema rejects malformed current and undo ledgers without rejecting
  const duplicates=[{...friend,id:"duplicate"},{...friend,id:"duplicate",name:"BOB",people:[profile,{id:"new",name:"BOB"}]}];
  for(const duplicate of duplicates)assert.equal(validateLocalData({...base,current:{profile,groups:[friend,duplicate]}}),false);
 });
+
+test("settled member departure retains history and identity, blocks mutations, supports reactivation and undo",async t=>{
+ const {store,repo}=await fixture(t);
+ const owner=repo.current().profile, friend={id:"departing",name:"Departing"}, other={id:"remaining",name:"Remaining"};
+ const g={id:"departure",name:"Trip",currency:"INR",people:[owner,friend,other,{id:"unused",name:"Unused"}],entries:[
+  {kind:"expense",id:"old",description:"Dinner",amount:1001,payers:[{personId:owner.id,amount:1001}],shares:[{personId:owner.id,amount:501},{personId:friend.id,amount:500}]}
+ ]};
+ await repo.change(d=>d.groups.push(g));
+ const initial=store.raw;
+ await assert.rejects(repo.setMemberDeparted(g.id,friend.id,true),/Clear all member obligations/);
+ await assert.rejects(repo.setMemberDeparted(g.id,owner.id,true),/Invalid member departure/);
+ await assert.rejects(repo.setMemberDeparted(g.id,"absent",true),/Invalid member departure/);
+ await assert.rejects(repo.removeUnusedMember(g.id,friend.id),/cannot be removed/);
+ assert.equal(store.raw,initial);
+ await repo.removeUnusedMember(g.id,"unused");
+ await repo.changeGroup(g.id,x=>x.entries.push({kind:"settlement",id:"settled",from:friend.id,to:owner.id,amount:500}));
+ const before=repo.current();
+ await repo.setMemberDeparted(g.id,friend.id,true);
+ const departed=repo.current();
+ assert.deepEqual(departed.groups[0].entries,before.groups[0].entries);
+ assert.deepEqual(departed.groups[0].people[1],{...friend,departed:true});
+ assert.equal(balances(departed.groups[0].people.map(p=>p.id),departed.groups[0].entries).get(friend.id),0);
+ const raw=store.raw;
+ const mutate=[
+  x=>x.entries[0].description="rewritten",
+  x=>x.entries=[],
+  x=>x.entries.reverse(),
+  x=>x.entries.push({kind:"expense",id:"new",amount:1,payers:[{personId:friend.id,amount:1}],shares:[{personId:friend.id,amount:1}]}),
+  x=>{delete x.people[1].departed;x.entries=[]},
+  x=>x.people[1].name="different"
+ ];
+ for(const edit of mutate)await assert.rejects(repo.changeGroup(g.id,edit),/departed|Departed|reactivation/);
+ await assert.rejects(repo.changeGroup(g.id,x=>{delete x.people[1].departed}),/explicit member/);
+ await assert.rejects(repo.changeGroup(g.id,x=>x.id="replacement"),/Group identity/);
+ await assert.rejects(repo.change(d=>{d.groups=[]}),/settled ledger deletion/);
+ await assert.rejects(repo.removeUnusedMember(g.id,friend.id),/cannot be removed/);
+ await assert.rejects(repo.setMemberDeparted(g.id,friend.id,true),/Invalid member departure/);
+ await assert.rejects(repo.change(d=>{d.groups[0].entries[0].description="bypass"}),/read-only/);
+ assert.equal(store.raw,raw);
+ await repo.changeGroup(g.id,x=>x.entries.push({kind:"expense",id:"active",amount:100,payers:[{personId:owner.id,amount:100}],shares:[{personId:other.id,amount:100}]}));
+ await repo.setDirectRepayments(g.id,true);
+ await repo.setGroupArchived(g.id,true);
+ await assert.rejects(repo.setMemberDeparted(g.id,friend.id,false),/Invalid member departure/);
+ const archived=repo.current(),backup=await repo.backup();
+ const restored=new LocalRepository(new Store());t.after(()=>restored.lock());await restored.restore(backup,pass);await restored.unlock(pass);assert.deepEqual(restored.current(),archived);
+ const next=new LocalRepository(store);t.after(()=>next.lock());await next.unlock(pass);assert.deepEqual(next.current(),archived);
+ await next.undo();assert.equal(next.current().groups[0].archived,undefined);
+ await next.setMemberDeparted(g.id,friend.id,false);
+ assert.deepEqual(next.current().groups[0].people[1],friend);
+ await next.changeGroup(g.id,x=>x.entries[0].description="corrected");
+ assert.equal(next.current().groups[0].entries[0].description,"corrected");
+ await next.undo();await next.undo();assert.equal(next.current().groups[0].people[1].departed,true);
+ await assert.rejects(next.deleteGroup(g.id),/Settle all/);
+ await next.changeGroup(g.id,x=>x.entries.push({kind:"settlement",id:"finish",from:other.id,to:owner.id,amount:100}));
+ const final=next.current();await next.deleteGroup(g.id);assert.equal(next.current().groups.length,0);
+ await next.undo();assert.deepEqual(next.current(),final);
+});
+
+test("zero net circular obligations prevent departure in simplified and direct mode",async t=>{
+ const {store,repo}=await fixture(t);
+ const owner=repo.current().profile;
+ const g={id:"circle",name:"Circle",currency:"INR",people:[owner,{id:"b",name:"B"},{id:"c",name:"C"}],entries:[
+  {kind:"settlement",id:"s1",from:owner.id,to:"b",amount:100},
+  {kind:"settlement",id:"s2",from:"b",to:"c",amount:100},
+  {kind:"settlement",id:"s3",from:"c",to:owner.id,amount:100}
+ ]};
+ await repo.change(d=>d.groups.push(g));
+ assert.ok(isGroupSettled(repo.current().groups[0]));
+ let raw=store.raw;
+ await assert.rejects(repo.setMemberDeparted(g.id,"b",true),/Clear all member obligations/);assert.equal(store.raw,raw);
+ await repo.setDirectRepayments(g.id,true);
+ raw=store.raw;
+ await assert.rejects(repo.setMemberDeparted(g.id,"b",true),/Clear all member obligations/);assert.equal(store.raw,raw);
+ await repo.changeGroup(g.id,x=>x.entries.push({kind:"settlement",id:"s4",from:"b",to:owner.id,amount:100},{kind:"settlement",id:"s5",from:"c",to:"b",amount:100}));
+ await repo.setMemberDeparted(g.id,"b",true);
+ assert.equal(repo.current().groups[0].people[1].departed,true);
+ assert.equal(isGroupSettled(repo.current().groups[0]),false); // Other pair still owes.
+ await repo.createFriend("One-to-one");
+ const friend=repo.current().groups.at(-1);
+ await assert.rejects(repo.setMemberDeparted(friend.id,friend.people[1].id,true),/Invalid member departure/);
+});
+
+test("departed flags strictly validate current and undo snapshots, including owner and outstanding debt",()=>{
+ const profile={id:"a",name:"Alice"};
+ const valid={...group,people:[profile,{...group.people[1],departed:true}],entries:[expense,{kind:"settlement",id:"s",from:"b",to:"a",amount:500}]};
+ const current={profile,groups:[valid]},base={version:1,current,undo:[]};
+ assert.ok(validateLocalData(base));
+ for(const g of [
+  ...[false,null,"true",undefined].map(departed=>({...valid,people:[profile,{...group.people[1],departed}]})),
+  {...valid,people:[{...profile,departed:true},group.people[1]]},
+  {...valid,people:[{...profile,departed:true},valid.people[1]]},
+  {...valid,entries:[expense]},
+  {...valid,friend:true,name:"Bob"},
+  {...valid,people:[valid.people[1]],entries:[]}
+ ]){
+  assert.equal(validateLocalData({...base,current:{profile,groups:[g]}}),false);
+  assert.equal(validateLocalData({...base,undo:[{profile,groups:[g]}]}),false);
+ }
+ assert.ok(validateLocalData({...base,undo:[{profile,groups:[group]}]}));
+});

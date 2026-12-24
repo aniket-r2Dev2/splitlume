@@ -200,5 +200,38 @@ try{
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Friend detail overflow at "+width);
  }
+ // Safe departure: preserve settled history, prevent new allocations, and allow explicit reactivation.
+ await click("Groups");await fill("Group name","Departure trip");await click("Create group");await click("Open group: Departure trip");
+ await fill("Participant name","Leaving");await click("Add participant");await page.getByLabel("Include Leaving",{exact:true}).waitFor();
+ await fill("Participant name","Staying");await click("Add participant");await page.getByLabel("Include Staying",{exact:true}).waitFor();
+ await fill("Description","Shared dinner");await fill("Total amount (₹)","100.00");await fill("Paid by Browser owner","100.00");
+ await page.getByLabel("Include Staying",{exact:true}).uncheck();await click("Add expense");
+ await visible("Leaving pays Browser owner: ₹50.00");
+ assert.equal(await page.getByRole("button",{name:"Mark departed: Leaving",exact:true}).isDisabled(),true);
+ await fill("Settlement amount (₹)","25.00");await click("Record settlement");await visible("Leaving pays Browser owner: ₹25.00");
+ assert.equal(await page.getByRole("button",{name:"Mark departed: Leaving",exact:true}).isDisabled(),true);
+ await fill("Settlement amount (₹)","25.00");await click("Record settlement");await visible("Everyone is settled up.");
+ page.once("dialog",dialog=>dialog.dismiss());await click("Mark departed: Leaving");await page.getByLabel("Include Leaving",{exact:true}).waitFor();
+ page.once("dialog",dialog=>dialog.accept());await click("Mark departed: Leaving");await visible("Leaving (departed)");
+ assert.equal(await page.getByLabel("Include Leaving",{exact:true}).count(),0);
+ assert.equal(await page.getByLabel("Paid by Leaving",{exact:true}).count(),0);
+ assert.equal(await page.getByRole("option",{name:"Leaving",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Edit expense: Shared dinner",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Delete entry: Shared dinner",exact:true}).count(),0);
+ await visible("Read-only: departed member history.");
+ await fill("Description","New purchase");await fill("Total amount (₹)","20.00");await fill("Paid by Browser owner","20.00");await click("Add expense");await visible("Staying pays Browser owner: ₹10.00");
+ await click("Activity");await visible("Departure trip · Shared dinner · ₹100.00");await visible("Departure trip · New purchase · ₹20.00");
+ await page.reload();await heading("Welcome back");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");
+ await click("Groups");await visible("2 active members · 4 entries");await click("Open group: Departure trip");
+ await visible("Leaving (departed)");await visible("Staying pays Browser owner: ₹10.00");
+ await click("Use direct repayments");await visible("Staying pays Browser owner: ₹10.00");
+ page.once("dialog",dialog=>dialog.accept());await click("Reactivate Leaving");await page.getByLabel("Include Leaving",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Edit expense: Shared dinner",exact:true}).waitFor();
+ await click("Settings");await click("Undo last change");await page.getByRole("button",{name:"Undo last change",exact:true}).waitFor();
+ await click("Groups");await click("Open group: Departure trip");await visible("Leaving (departed)");
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Departed member overflow at "+width);
+ }
  console.log("PASS "+engine+": onboarding, expense, responsive themes, offline reload, settlement and persistence");
 }finally{await browser.close()}
