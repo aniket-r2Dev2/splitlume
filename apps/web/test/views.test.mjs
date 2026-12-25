@@ -97,7 +97,8 @@ test("group import preview escapes names, displays exact amounts and requires an
  assert.ok(html.includes("&lt;shared&gt;"));
  assert.ok(html.includes("&lt;former&gt; (departed): ₹0.00"));
  assert.ok(html.includes("1 expenses · ₹12.34"));
- assert.ok(html.includes("Which participant are you?"));
+ assert.ok(html.includes('<span id="import-member-label">Which participant are you?</span>'));
+ assert.ok(html.includes('aria-labelledby="import-member-label"'));
  assert.ok(!html.includes('<option value="departed"'));
  assert.match(html,/<input(?=[^>]*name="consent")(?=[^>]*required="")[^>]*>/);
  assert.ok(html.includes("Select your participant"));

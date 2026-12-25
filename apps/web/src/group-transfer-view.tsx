@@ -61,7 +61,7 @@ export function GroupPreview({preview,actions}:{preview:GroupImportPreview;actio
   <p className="muted">Participant net balances (positive = owed; negative = owes).</p>
   <ul className="activity-list" role="list">{g.people.map(p=><li key={p.id}>{label(p)+(p.departed?" (departed)":"")+": "+formatAmount(BigInt(values.get(p.id)??0),g.currency)}</li>)}</ul>
   <form className="form" onSubmit={e=>{const data=capture(e);actions.importGroup(preview.token,text(data,"member"),data.has("consent"))}}>
-   <label>Which participant are you?<select name="member" required defaultValue=""><option value="" disabled>Select your participant</option>{g.people.filter(p=>eligible.has(p.id)).map(p=><option key={p.id} value={p.id}>{label(p)}</option>)}</select></label>
+   <label><span id="import-member-label">Which participant are you?</span><select aria-labelledby="import-member-label" name="member" required defaultValue=""><option value="" disabled>Select your participant</option>{g.people.filter(p=>eligible.has(p.id)).map(p=><option key={p.id} value={p.id}>{label(p)}</option>)}</select></label>
    <label className="check"><input type="checkbox" name="consent" required/>I understand this is a separate local copy, not live sync.</label>
    <Submit>Import group</Submit>
    <button type="button" onClick={actions.cancelImport}>Cancel import</button>
