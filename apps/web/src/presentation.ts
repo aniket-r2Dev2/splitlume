@@ -1,4 +1,4 @@
-import type {Snapshot} from "../../../packages/local-data/src/index.js";
+import {memberForProfile,type Snapshot} from "../../../packages/local-data/src/index.js";
 import {balances} from "../../../packages/ledger/src/index.js";
 export function formatAmount(n:bigint,currency:string){
  // Exact minor units; group currency exponent registry is not implemented yet.
@@ -8,7 +8,7 @@ export function formatAmount(n:bigint,currency:string){
 
 export function balanceTotals(s:Snapshot){
  const result=new Map<string,{owed:bigint;owes:bigint}>();
- for(const group of s.groups){const b=balances(group.people.map(p=>p.id),group.entries).get(s.profile.id)??0;const t=result.get(group.currency)??{owed:0n,owes:0n};if(b>0)t.owed+=BigInt(b);else t.owes-=BigInt(b);result.set(group.currency,t)}
+ for(const group of s.groups){const b=balances(group.people.map(p=>p.id),group.entries).get(memberForProfile(group,s.profile.id))??0;const t=result.get(group.currency)??{owed:0n,owes:0n};if(b>0)t.owed+=BigInt(b);else t.owes-=BigInt(b);result.set(group.currency,t)}
  return result;
 }
 

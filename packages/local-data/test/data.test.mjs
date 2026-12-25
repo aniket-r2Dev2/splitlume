@@ -348,3 +348,104 @@ test("departed flags strictly validate current and undo snapshots, including own
  }
  assert.ok(validateLocalData({...base,undo:[{profile,groups:[group]}]}));
 });
+
+test("encrypted single-group transfer preserves ledger identity, exact balances, departure and local perspective",async t=>{
+ const {repo:source}=await fixture(t),{store,repo:target}=await fixture(t);
+ const owner=source.current().profile;
+ const recipient={id:"member-b",name:"Recipient"},departed={id:"member-c",name:"Former"};
+ const g={id:"share",name:"Shared trip",currency:"INR",people:[owner,recipient,{...departed,departed:true}],entries:[
+  {kind:"expense",id:"expense",description:"Private dinner",amount:1001,payers:[{personId:owner.id,amount:1001}],shares:[{personId:owner.id,amount:501},{personId:recipient.id,amount:500}]},
+  {kind:"expense",id:"former-history",amount:100,payers:[{personId:departed.id,amount:100}],shares:[{personId:owner.id,amount:100}]},
+  {kind:"settlement",id:"settled",from:owner.id,to:departed.id,amount:100}
+ ],directRepayments:true,archived:true};
+ await source.change(d=>d.groups.push(g,{...group,id:"unshared",name:"Do not share"}));
+ const transferPass="independent transfer passphrase",raw=await source.exportGroup(g.id,transferPass);
+ assert.ok(!raw.includes("Private dinner"));assert.ok(!raw.includes("Do not share"));assert.ok(!raw.includes(transferPass));
+ const before=store.raw;
+ await assert.rejects(target.previewGroupImport(raw,"wrong passphrase value"));
+ await assert.rejects(target.previewGroupImport(await source.backup(),pass));
+ assert.equal(store.raw,before);
+ const preview=await target.previewGroupImport(raw,transferPass);
+ assert.deepEqual(preview.group,g);
+ assert.deepEqual(preview.eligibleIds,[owner.id,recipient.id]);
+ assert.equal(store.raw,before);assert.equal(target.current().groups.length,0);
+ // Detached preview cannot alter what is committed.
+ preview.group.name="tampered";preview.eligibleIds.push(departed.id);
+ await assert.rejects(target.importGroup(preview.token,departed.id),/eligible/);
+ const confirmed=await target.previewGroupImport(raw,transferPass);
+ assert.equal(await target.importGroup(confirmed.token,recipient.id),g.id);
+ const imported=target.current().groups[0];
+ assert.deepEqual(imported,{...g,localMemberId:recipient.id});
+ assert.equal(balances(imported.people.map(p=>p.id),imported.entries).get(recipient.id),-500);
+ assert.equal(target.current().groups.length,1);
+ await assert.rejects(target.previewGroupImport(raw,transferPass),/already exists/);
+ await assert.rejects(target.importGroup(confirmed.token,recipient.id),/expired/);
+ await target.setGroupArchived(g.id,false);
+ await assert.rejects(target.setMemberDeparted(g.id,recipient.id,true),/Invalid member departure/);
+ await assert.rejects(target.removeUnusedMember(g.id,recipient.id),/cannot be removed/);
+ await assert.rejects(target.changeGroup(g.id,x=>delete x.localMemberId),/mapping cannot change/);
+ const reexport=await target.exportGroup(g.id,transferPass);
+ const {repo:third}=await fixture(t);const onward=await third.previewGroupImport(reexport,transferPass);
+ const expected=structuredClone(g);delete expected.archived;assert.deepEqual(onward.group,expected);
+ const backup=await target.backup();
+ const restored=new LocalRepository(new Store());t.after(()=>restored.lock());
+ await restored.restore(backup,pass);await restored.unlock(pass);assert.deepEqual(restored.current(),target.current());
+ await restored.undo();await restored.undo();assert.equal(restored.current().groups.length,0);
+ const reopened=new LocalRepository(store);t.after(()=>reopened.lock());await reopened.unlock(pass);
+ assert.equal(reopened.current().groups[0].localMemberId,recipient.id);
+});
+
+test("transfer preview is cancelled on lock, explicit cancellation, mutation and stale concurrent writes",async t=>{
+ const {store,repo}=await fixture(t),{repo:source}=await fixture(t);
+ await source.change(d=>d.groups.push(group));
+ const phrase="separate transfer passphrase",raw=await source.exportGroup("g",phrase);
+ const preview=await repo.previewGroupImport(raw,phrase);repo.cancelGroupImport();
+ await assert.rejects(repo.importGroup(preview.token,"b"),/expired/);
+ const pending=repo.previewGroupImport(raw,phrase);repo.cancelGroupImport();
+ await assert.rejects(pending,/cancelled/);
+ const next=await repo.previewGroupImport(raw,phrase);repo.lock();
+ await assert.rejects(repo.importGroup(next.token,"b"),/locked/);
+ await repo.unlock(pass);
+ const changed=await repo.previewGroupImport(raw,phrase);
+ await repo.renameProfile("Renamed");await assert.rejects(repo.importGroup(changed.token,"b"),/expired/);
+ const stale=await repo.previewGroupImport(raw,phrase);
+ const other=new LocalRepository(store);t.after(()=>other.lock());await other.unlock(pass);await other.renameProfile("Concurrent");
+ const last=store.raw;
+ await assert.rejects(repo.importGroup(stale.token,"b"),/Concurrent/);assert.equal(store.raw,last);assert.equal(repo.unlocked,false);
+ await repo.unlock(pass);assert.equal(repo.current().groups.length,0);
+ // A foreign file authenticated under the group domain but malformed still fails validation.
+ const {encryptGroupSnapshot}=await import("../dist/vault/src/index.js");
+ const bad=await encryptGroupSnapshot(phrase,{version:1,kind:"splitlume-group-snapshot",group:{...group,localMemberId:"b"}},()=>true);
+ await assert.rejects(repo.previewGroupImport(bad,phrase));
+ assert.equal(store.raw,last);
+});
+
+test("portable snapshot schema and local member mapping reject malformed identities, formats and bounds",async t=>{
+ const {validateGroupSnapshot}=await import("../dist/local-data/src/index.js");
+ const envelope={version:1,kind:"splitlume-group-snapshot",group};
+ assert.ok(validateGroupSnapshot(envelope));
+ for(const data of [{...envelope,version:2},{...envelope,kind:"backup"},{...envelope,extra:true},
+  {...envelope,group:{...group,friend:true}}, {...envelope,group:{...group,localMemberId:"b"}},
+  {...envelope,group:{...group,people:Array.from({length:201},(_,i)=>({id:String(i),name:"Person"}))}},
+  {...envelope,group:{...group,entries:Array(10001).fill(expense)}},
+  {...envelope,group:{...group,entries:[{...expense,amount:1000}]}}])assert.equal(validateGroupSnapshot(data),false);
+ const profile={id:"viewer",name:"Viewer"};
+ const data={version:1,current:{profile,groups:[{...group,localMemberId:"b"}]},undo:[]};
+ assert.ok(validateLocalData(data));
+ for(const localMemberId of [null,false,undefined,"viewer","unknown",""]){
+  assert.equal(validateLocalData({...data,current:{profile,groups:[{...group,localMemberId}]}}),false);
+ }
+ assert.equal(validateLocalData({...data,current:{profile:group.people[0],groups:data.current.groups}}),false);
+ assert.equal(validateLocalData({...data,current:{profile,groups:[{...group,localMemberId:"b",people:[group.people[0],{...group.people[1],departed:true}]}]}}),false);
+ const {repo}=await fixture(t);await repo.createFriend("Private friend");
+ await assert.rejects(repo.exportGroup(repo.current().groups[0].id,"separate transfer passphrase"),/not portable/);
+ const owner=repo.current().profile;
+ await repo.change(d=>d.groups.push({...group,id:"same-profile",people:[owner,group.people[1]]}));
+ const raw=await repo.exportGroup("same-profile","separate transfer passphrase");
+ await repo.deleteGroup("same-profile");
+ const preview=await repo.previewGroupImport(raw,"separate transfer passphrase");
+ assert.deepEqual(preview.eligibleIds,[owner.id]);
+ await assert.rejects(repo.importGroup(preview.token,"b"),/eligible/);
+ const again=await repo.previewGroupImport(raw,"separate transfer passphrase");
+ await repo.importGroup(again.token,owner.id);assert.equal(repo.current().groups.at(-1).localMemberId,undefined);
+});

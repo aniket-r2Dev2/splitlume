@@ -112,6 +112,16 @@ try{
  await page.getByLabel("Encrypted backup file",{exact:true}).setInputFiles(backupPath);
  await fill("Backup passphrase",pass);await page.getByLabel("Replace existing local data",{exact:true}).check();await click("Restore backup");
  await heading("Welcome back");assert.equal(await page.locator("#main").getAttribute("data-renderer"),"react");await fill("Passphrase",pass);await click("Unlock");await heading("Overview");await visible("Welcome, Browser owner");await visible("You are owed: ₹50.00");
+ // Prepare a separate local profile and independent offline cache before stopping the origin.
+ const recipientContext=await browser.newContext({viewport:{width:390,height:844},colorScheme:"light",serviceWorkers:"allow"});
+ const recipient=await recipientContext.newPage();
+ const rClick=async name=>recipient.getByRole("button",{name,exact:true}).click();
+ const rFill=async(name,value)=>recipient.getByLabel(name,{exact:true}).fill(value);
+ const rVisible=async value=>recipient.getByText(value,{exact:true}).first().waitFor();
+ const rHeading=async name=>recipient.getByRole("heading",{name,exact:true,level:1}).waitFor();
+ await recipient.goto(url);await rHeading("Create your local profile");await rFill("Your name","Snapshot recipient");
+ await rFill("Passphrase",pass);await rClick("Create profile");await rHeading("Overview");
+ await recipient.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});
  // Stop the origin itself: WebKit's emulated offline navigation can fail before
  // service-worker fetch dispatch. Verify the real outage independently.
  const serverPid=Number(process.env.SPLITLUME_TEST_SERVER_PID);
@@ -233,5 +243,39 @@ try{
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Departed member overflow at "+width);
  }
+ // The same encrypted group file works between independent local profiles with no origin.
+ const transferPass="independent group snapshot passphrase";
+ await fill("Snapshot passphrase",transferPass);await fill("Confirm snapshot passphrase",transferPass);
+ const pendingSnapshot=page.waitForEvent("download");await click("Download encrypted group snapshot");
+ const snapshotPath=await (await pendingSnapshot).path();assert.ok(snapshotPath);
+ await rClick("Groups");
+ async function preview(secret){
+  await recipient.getByLabel("Encrypted group snapshot file",{exact:true}).setInputFiles(snapshotPath);
+  await rFill("Snapshot import passphrase",secret);await rClick("Preview group import");
+ }
+ const previewError="Could not preview group. Check the file, passphrase, group limits and whether it already exists.";
+ await preview("incorrect group snapshot passphrase");await rVisible(previewError);
+ await preview(transferPass);await recipient.getByRole("heading",{name:"Review group import",exact:true}).waitFor();
+ await recipient.getByRole("heading",{name:"Departure trip",exact:true}).waitFor();
+ assert.equal(await recipient.getByRole("option",{name:"Leaving",exact:true}).count(),0);
+ assert.equal(await recipient.getByLabel("Which participant are you?",{exact:true}).inputValue(),"");
+ await rClick("Cancel import");await rVisible("No groups yet.");
+ await preview(transferPass);await recipient.getByRole("heading",{name:"Review group import",exact:true}).waitFor();
+ for(const width of [320,390,768,1440]){
+  await recipient.setViewportSize({width,height:900});
+  assert.ok(await recipient.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Import preview overflow at "+width);
+ }
+ await recipient.getByLabel("Which participant are you?",{exact:true}).selectOption({label:"Staying"});
+ await recipient.getByLabel("I understand this is a separate local copy, not live sync.",{exact:true}).check();
+ await rClick("Import group");await rVisible("Staying (you)");await rVisible("Leaving (departed)");
+ await rVisible("Staying pays Browser owner: ₹10.00");
+ assert.equal(await recipient.getByRole("button",{name:"Mark departed: Staying",exact:true}).count(),0);
+ await rClick("Overview");await rVisible("You owe: ₹10.00");
+ await rClick("Groups");await preview(transferPass);await rVisible(previewError);
+ await recipient.reload();await rHeading("Welcome back");await rFill("Passphrase",pass);await rClick("Unlock");await rHeading("Overview");await rVisible("You owe: ₹10.00");
+ await rClick("Groups");await rClick("Open group: Departure trip");await rVisible("Staying (you)");
+ await rClick("Settings");await rClick("Undo last change");await rClick("Groups");await rVisible("No groups yet.");
+ await visible("Staying pays Browser owner: ₹10.00");
+ await recipientContext.close();
  console.log("PASS "+engine+": onboarding, expense, responsive themes, offline reload, settlement and persistence");
 }finally{await browser.close()}

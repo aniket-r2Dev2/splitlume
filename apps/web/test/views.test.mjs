@@ -88,3 +88,29 @@ test("departed member detail retains historical labels and excludes former membe
  assert.ok(!html.includes("Record settlement"));
  assert.ok(renderToStaticMarkup(createElement(Groups,{...props,selected:null})).includes("1 active member · 2 entries"));
 });
+
+test("group import preview escapes names, displays exact amounts and requires an eligible identity and consent",async()=>{
+ const {GroupPreview}=await import("../.test-build/apps/web/src/group-transfer-view.js");
+ const g=group("shared","INR","a",1234);
+ g.people.push({id:"departed",name:"<former>",departed:true});
+ const html=renderToStaticMarkup(createElement(GroupPreview,{preview:{group:g,token:"token",eligibleIds:["a","b"]},actions:{}}));
+ assert.ok(html.includes("&lt;shared&gt;"));
+ assert.ok(html.includes("&lt;former&gt; (departed): ₹0.00"));
+ assert.ok(html.includes("1 expenses · ₹12.34"));
+ assert.ok(html.includes("Which participant are you?"));
+ assert.ok(!html.includes('<option value="departed"'));
+ assert.ok(html.includes('name="consent" required=""'));
+ assert.ok(html.includes("Select your participant"));
+ assert.ok(html.includes("not live sync"));
+});
+test("imported group perspective uses the selected original ledger identity",async()=>{
+ const {Groups}=await import("../.test-build/apps/web/src/group-views.js");
+ const g={...group("shared","INR","a",1234),localMemberId:"b"};
+ const s={profile:{id:"new-profile",name:"Recipient"},groups:[g]};
+ assert.deepEqual([...balanceTotals(s)],[["INR",{owed:0n,owes:1234n}]]);
+ const html=renderToStaticMarkup(createElement(Groups,{snapshot:s,selected:g.id,editing:null,actions:{}}));
+ assert.ok(html.includes("Bob (you)"));
+ assert.ok(!html.includes("Mark departed: Bob"));
+ assert.ok(!html.includes("Remove Bob"));
+ assert.ok(html.includes("Bob pays &lt;Alice&gt;: ₹12.34"));
+});

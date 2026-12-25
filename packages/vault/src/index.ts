@@ -13,6 +13,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const aad = encoder.encode("splitlume:vault:1:pbkdf2-sha256:aes-gcm");
+const groupAad = encoder.encode("splitlume:group-snapshot:1:pbkdf2-sha256:aes-gcm");
 function encode(bytes: Uint8Array): string {
   let out = "";
   for (const byte of bytes) out += String.fromCharCode(byte);
@@ -41,11 +42,11 @@ async function derive(passphrase: string, salt: Uint8Array<ArrayBuffer>): Promis
   return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt,iterations:ITERATIONS},material,
     {name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
 }
-async function open<T>(raw: string, passphrase: string, validate: Validator<T>): Promise<{key:CryptoKey; salt:string; value:T}> {
+async function open<T>(raw: string, passphrase: string, validate: Validator<T>,context=aad): Promise<{key:CryptoKey; salt:string; value:T}> {
   try {
     const e = parse(raw);
     const key = await derive(passphrase,decode(e.salt,16));
-    const bytes = await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(e.iv,12),additionalData:aad},key,decode(e.ciphertext,MAX_BYTES+16));
+    const bytes = await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(e.iv,12),additionalData:context},key,decode(e.ciphertext,MAX_BYTES+16));
     const value: unknown = JSON.parse(decoder.decode(bytes));
     if (!validate(value)) throw new Error("Invalid payload");
     return {key,salt:e.salt,value};
@@ -53,15 +54,23 @@ async function open<T>(raw: string, passphrase: string, validate: Validator<T>):
     throw new Error("Cannot unlock vault: incorrect passphrase, damaged data or unsupported format");
   }
 }
-async function seal<T>(key: CryptoKey, salt:string, value:T, validate:Validator<T>): Promise<string> {
+async function seal<T>(key: CryptoKey, salt:string, value:T, validate:Validator<T>,context=aad): Promise<string> {
   // Validate the actual JSON round trip, not merely a caller-owned reference.
   const json = JSON.stringify(value);
   if (typeof json !== "string" || !validate(JSON.parse(json))) throw new Error("Invalid payload");
   const bytes = encoder.encode(json);
   if (bytes.length > MAX_BYTES) throw new Error("Vault exceeds size limit");
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad},key,bytes);
+  const ciphertext = await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:context},key,bytes);
   return JSON.stringify({version:1,iterations:ITERATIONS,salt,iv:encode(iv),ciphertext:encode(new Uint8Array(ciphertext))} satisfies Envelope);
+}
+/** Independent passphrase, fresh salt and IV, and a fixed domain distinct from vault backups. */
+export async function encryptGroupSnapshot<T>(passphrase:string,value:T,validate:Validator<T>):Promise<string>{
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  return seal(await derive(passphrase,salt),encode(salt),value,validate,groupAad);
+}
+export async function decryptGroupSnapshot<T>(raw:string,passphrase:string,validate:Validator<T>):Promise<T>{
+  return (await open(raw,passphrase,validate,groupAad)).value;
 }
 type Session = {key:CryptoKey; salt:string; raw:string; generation:number};
 export class Vault<T> {

@@ -100,3 +100,21 @@ test("independent vaults use different salts",async()=>{
  const a=await fixture();const b=await fixture();
  assert.notEqual(JSON.parse(a.store.raw).salt,JSON.parse(b.store.raw).salt);
 });
+
+test("group snapshot encryption uses independent salts, IVs and an authenticated domain",async()=>{
+ const {encryptGroupSnapshot,decryptGroupSnapshot}=await import("../dist/index.js");
+ const a=await encryptGroupSnapshot(pass,value,validate),b=await encryptGroupSnapshot(pass,value,validate);
+ assert.notEqual(JSON.parse(a).salt,JSON.parse(b).salt);
+ assert.notEqual(JSON.parse(a).iv,JSON.parse(b).iv);
+ assert.ok(!a.includes(value.name));assert.ok(!a.includes(pass));
+ assert.deepEqual(await decryptGroupSnapshot(a,pass,validate),value);
+ await assert.rejects(decryptGroupSnapshot(a,"wrong passphrase value",validate));
+ await assert.rejects(decryptGroupSnapshot(a,pass,()=>false));
+ const envelope=JSON.parse(a);envelope.ciphertext=(envelope.ciphertext[0]==="A"?"B":"A")+envelope.ciphertext.slice(1);
+ await assert.rejects(decryptGroupSnapshot(JSON.stringify(envelope),pass,validate));
+ await assert.rejects(decryptGroupSnapshot(JSON.stringify({...JSON.parse(a),iterations:1}),pass,validate));
+ const {store}=await fixture();
+ await assert.rejects(decryptGroupSnapshot(store.raw,pass,validate));
+ await assert.rejects(new Vault(new MemoryStore(),validate).restore(a,pass));
+ await assert.rejects(encryptGroupSnapshot("short",value,validate),/12 to 1024/);
+});

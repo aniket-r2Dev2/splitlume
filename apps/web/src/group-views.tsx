@@ -1,12 +1,13 @@
 import {useState} from "react";
 import {Field,Money,Submit,capture} from "./fields.js";
-import {activePeople,departureBlockers,entryHasDeparted,isGroupSettled,type Group,type Snapshot} from "../../../packages/local-data/src/index.js";
+import {activePeople,departureBlockers,entryHasDeparted,isGroupSettled,memberForProfile,type Group,type GroupImportPreview,type Snapshot} from "../../../packages/local-data/src/index.js";
 import {balances,simplify,directRepayments,type Expense,type Transfer} from "../../../packages/ledger/src/index.js";
 import {formatAmount as format} from "./presentation.js";
 import {decimal,today,text,removable} from "./group-forms.js";
 import {Panel} from "./views.js";
+import {GroupExport,GroupImport,GroupPreview,type TransferActions} from "./group-transfer-view.js";
 
-export type GroupActions={
+export type GroupActions=TransferActions&{
  open:(id:string)=>void;back:()=>void;create:(name:string)=>void;createFriend:(name:string)=>void;add:(id:string,name:string)=>void;
  repaymentMode:(id:string,direct:boolean)=>void;
  archive:(id:string,archived:boolean)=>void;rename:(id:string,name:string)=>void;deleteGroup:(id:string)=>void;
@@ -14,7 +15,7 @@ export type GroupActions={
  save:(group:string,entry:string|null,data:FormData)=>void;
  settle:(group:string,data:FormData)=>void;deleteEntry:(group:string,entry:string)=>void;
 };
-export type GroupScreen={snapshot:Snapshot;selected:string|null;editing:string|null;actions:GroupActions};
+export type GroupScreen={snapshot:Snapshot;selected:string|null;editing:string|null;preview?:GroupImportPreview|null;actions:GroupActions};
 function groupSummary(g:Group){
  const count=activePeople(g).length;
  return count+" active "+(count===1?"member":"members")+" · "+g.entries.length+" "+(g.entries.length===1?"entry":"entries");
@@ -37,7 +38,8 @@ function GroupList({snapshot,actions}:GroupScreen){
   {!friends.length&&<p className="muted">No active friends yet.</p>}
   <form className="form" onSubmit={e=>actions.createFriend(text(capture(e),"name").trim())}><Field label="Friend name" name="name"/><Submit>Add friend</Submit></form>
  </Panel>
- {archivedFriends.length>0&&<Panel title="Archived friends">{archivedFriends.map(friendRow)}</Panel>}</>;
+ {archivedFriends.length>0&&<Panel title="Archived friends">{archivedFriends.map(friendRow)}</Panel>}
+ <GroupImport actions={actions}/></>;
 }
 function personName(g:Group,id:string){
  const p=g.people.find(p=>p.id===id);
@@ -105,16 +107,17 @@ function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScree
  const suggestions=g.directRepayments?directRepayments(g.people.map(p=>p.id),g.entries):simplify(current);
  const byName=(id:string)=>personName(g,id);
  const edit=g.entries.find((e):e is Expense=>e.id===editing&&e.kind==="expense"&&!entryHasDeparted(g,e));
+ const localId=memberForProfile(g,snapshot.profile.id);
  const people=activePeople(g),blocked=g.friend||g.archived?new Set<string>():departureBlockers(g);
  return <>
   <button type="button" onClick={actions.back}>Back to groups</button><h2>{g.name}</h2>
   {g.archived&&<p className="notice">{g.friend?"Archived friend. Restore to edit or settle balances.":"Archived group. Restore to edit or settle balances."}</p>}
   <Panel title={g.friend?"Friend balance":"Participants"}>
-   {g.people.map(p=><div className="group" key={p.id}><span>{p.name+(p.id===snapshot.profile.id?" (you)":p.departed?" (departed)":"")}</span><strong>{format(BigInt(current.get(p.id)??0),g.currency)}</strong>
-    {!g.archived&&!g.friend&&removable(g,snapshot.profile.id,p.id)&&<button type="button" onClick={()=>actions.remove(g.id,p.id)}>{"Remove "+p.name}</button>}
-    {!g.archived&&!g.friend&&p.id!==snapshot.profile.id&&(p.departed?
+   {g.people.map(p=><div className="group" key={p.id}><span>{p.name+(p.id===localId?" (you)":p.departed?" (departed)":"")}</span><strong>{format(BigInt(current.get(p.id)??0),g.currency)}</strong>
+    {!g.archived&&!g.friend&&removable(g,localId,p.id)&&<button type="button" onClick={()=>actions.remove(g.id,p.id)}>{"Remove "+p.name}</button>}
+    {!g.archived&&!g.friend&&p.id!==localId&&(p.departed?
       <button type="button" onClick={()=>actions.departure(g.id,p.id,false)}>{"Reactivate "+p.name}</button>:
-      !removable(g,snapshot.profile.id,p.id)&&<><button type="button" disabled={people.length<2||blocked.has(p.id)} onClick={()=>actions.departure(g.id,p.id,true)}>{"Mark departed: "+p.name}</button>
+      !removable(g,localId,p.id)&&<><button type="button" disabled={people.length<2||blocked.has(p.id)} onClick={()=>actions.departure(g.id,p.id,true)}>{"Mark departed: "+p.name}</button>
       {blocked.has(p.id)&&<small className="muted">Clear all direct obligations before departure. {!g.directRepayments&&"Switch to direct repayments to see any remaining bilateral debts."}</small>}</>)}</div>)}
    {!g.archived&&!g.friend&&g.people.some(p=>p.departed)&&<p className="muted">Departed members retain their history and are excluded from new expenses and settlements. Reactivate a member to edit their historical entries.</p>}
    {!g.archived&&!g.friend&&<form className="form" onSubmit={e=>actions.add(g.id,text(capture(e),"name").trim())}><Field name="name" label="Participant name"/><Submit>Add participant</Submit></form>}
@@ -140,9 +143,10 @@ function GroupDetail({group:g,snapshot,editing,actions}:{group:Group}&GroupScree
    </Panel>
   </>}
   <GroupManagement group={g} actions={actions}/>
+  {!g.friend&&<GroupExport group={g} actions={actions}/>}
  </>;
 }
 export function Groups(props:GroupScreen){
  const group=props.snapshot.groups.find(g=>g.id===props.selected);
- return <div className="group-screen" data-view="groups">{group?<GroupDetail {...props} group={group}/>:<GroupList {...props}/>}</div>;
+ return <div className="group-screen" data-view="groups">{props.preview?<GroupPreview preview={props.preview} actions={props.actions}/>:group?<GroupDetail {...props} group={group}/>:<GroupList {...props}/>}</div>;
 }

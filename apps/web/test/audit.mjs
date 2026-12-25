@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
+import {encryptGroupSnapshot} from "../.test-build/packages/vault/src/index.js";
+import {validateGroupSnapshot} from "../.test-build/packages/local-data/src/index.js";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
 const browser=await chromium.launch();
@@ -34,6 +36,13 @@ try{
  await click("Back to groups");await page.getByRole("button",{name:"Open archived group: Audit trip",exact:true}).waitFor();await audit("Archived list");
  await fill("Friend name","Taylor");await click("Add friend");await page.getByRole("button",{name:"Open friend: Taylor",exact:true}).waitFor();await audit("Friends list");
  await click("Open friend: Taylor");await page.getByLabel("Paid by Taylor",{exact:true}).waitFor();await audit("Friend detail");
+ await click("Groups");await audit("Group import form");
+ const shared={version:1,kind:"splitlume-group-snapshot",group:{id:"audit-import",name:"Shared audit trip",currency:"INR",people:[{id:"x",name:"Recipient"},{id:"y",name:"Friend"}],entries:[]}};
+ const encrypted=await encryptGroupSnapshot(pass,shared,validateGroupSnapshot);
+ await page.getByLabel("Encrypted group snapshot file",{exact:true}).setInputFiles({name:"group.json",mimeType:"application/json",buffer:Buffer.from(encrypted)});
+ await fill("Snapshot import passphrase",pass);await click("Preview group import");
+ await page.getByRole("heading",{name:"Review group import",exact:true}).waitFor();await audit("Group import preview");
+ await click("Cancel import");
  await click("Activity");await heading("Activity");await audit("Activity");
  await click("Settings");await heading("Settings");await audit("Settings");
  await click("Lock vault");await heading("Welcome back");await audit("Unlock");
