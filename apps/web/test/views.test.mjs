@@ -99,7 +99,7 @@ test("group import preview escapes names, displays exact amounts and requires an
  assert.ok(html.includes("1 expenses · ₹12.34"));
  assert.ok(html.includes("Which participant are you?"));
  assert.ok(!html.includes('<option value="departed"'));
- assert.ok(html.includes('name="consent" required=""'));
+ assert.match(html,/<input(?=[^>]*name="consent")(?=[^>]*required="")[^>]*>/);
  assert.ok(html.includes("Select your participant"));
  assert.ok(html.includes("not live sync"));
 });
