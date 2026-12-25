@@ -1,4 +1,4 @@
-import { LocalRepository, type Group } from "../../../packages/local-data/src/index.js";
+import { LocalRepository, type Group, type GroupImportPreview } from "../../../packages/local-data/src/index.js";
 import { IndexedDbStore } from "../../../packages/vault/src/index.js";
 import { replaceEntry, removeEntry } from "../../../packages/ledger/src/index.js";
 import { csvExport, jsonExport } from "./export.js";
@@ -19,6 +19,7 @@ let busy=false;
 let page:Tab="Overview";
 let selectedGroup:string|null=null;
 let editing:string|null=null;
+let importPreview:GroupImportPreview|null=null;
 let message="";
 let lockPoll:ReturnType<typeof setInterval>|undefined;
 function el<K extends keyof HTMLElementTagNameMap>(tag:K, text="",cls=""):HTMLElementTagNameMap[K]{
@@ -48,7 +49,24 @@ function auth(){
 }
 function updateGroup(groupId:string,edit:(g:Group)=>void){return repo.changeGroup(groupId,edit)}
 const saveFailure="Could not save. Check amounts, participants and exact totals, then try again.";
+function clearImport(){importPreview=null;repo.cancelGroupImport()}
 const groupActions:GroupActions={
+ exportGroup:(id,pass,confirmation)=>void run(async()=>{
+  if(pass!==confirmation)throw Error("Passphrases differ");
+  download("splitlume-group.json",await repo.exportGroup(id,pass),"application/json");
+ },"Could not export group. Check the matching passphrases and group size."),
+ previewImport:(file,pass)=>void run(async()=>{
+  clearImport();
+  if(!file||file.size>12*1024*1024)throw Error("Invalid file");
+  importPreview=await repo.previewGroupImport(await file.text(),pass);
+ },"Could not preview group. Check the file, passphrase, group limits and whether it already exists."),
+ importGroup:(token,member,consent)=>void run(async()=>{
+  try{
+   if(!consent)throw Error("Confirmation required");
+   selectedGroup=await repo.importGroup(token,member);editing=null;
+  }finally{clearImport()}
+ },"Could not import group. Open the file again and select an eligible participant."),
+ cancelImport:()=>{clearImport();message="";navigate()},
  open:id=>{selectedGroup=id;editing=null;message="";navigate()},
  back:()=>{selectedGroup=null;editing=null;navigate()},
  create:name=>void run(()=>repo.change(d=>{d.groups.push({id:crypto.randomUUID(),name,currency:"INR",people:[{...d.profile}],entries:[]})}),"Could not create group. Check its name or unlock again."),
@@ -111,23 +129,23 @@ const authActions:AuthActions={
  restore:settingsActions.restore
 };
 function render(){
- if(!repo.unlocked){clearInterval(lockPoll);lockPoll=undefined;selectedGroup=null;editing=null;auth();return}
+ if(!repo.unlocked){clearImport();clearInterval(lockPoll);lockPoll=undefined;selectedGroup=null;editing=null;auth();return}
  // Only authenticated screens need idle-lock polling. Cold and locked screens do no periodic DOM work.
  lockPoll??=setInterval(()=>{if(!repo.unlocked&&!busy){message="Vault locked after inactivity.";navigate()}},250);
  const s=repo.current();
  let content:ScreenContent;
  if(page==="Overview")content={kind:"overview",snapshot:s};
  else if(page==="Activity")content={kind:"activity",snapshot:s};
- else if(page==="Groups")content={kind:"groups",snapshot:s,selected:selectedGroup,editing,actions:groupActions};
+ else if(page==="Groups")content={kind:"groups",snapshot:s,selected:selectedGroup,editing,preview:importPreview,actions:groupActions};
  else content={kind:"settings",snapshot:s,exists,actions:settingsActions};
- shell!.mountShell({page,message,content,onNavigate:tab=>{page=tab;selectedGroup=null;editing=null;message="";navigate()},onLock:()=>{repo.lock();selectedGroup=null;editing=null;message="";navigate()}});
+ shell!.mountShell({page,message,content,onNavigate:tab=>{clearImport();page=tab;selectedGroup=null;editing=null;message="";navigate()},onLock:()=>{repo.lock();selectedGroup=null;editing=null;message="";navigate()}});
 
 }
 async function start(){
  try{
  store=await IndexedDbStore.connect();repo=new LocalRepository(store);exists=(await store.read())!==null;render();
  for(const event of ["pointerdown","keydown"])document.addEventListener(event,()=>repo.touch(),{passive:true});
- window.addEventListener("pagehide",()=>repo.lock());
+ window.addEventListener("pagehide",()=>{clearImport();repo.lock()});
  window.addEventListener("pageshow",e=>{if(e.persisted){repo.lock();render()}});
  }catch{const main=el("main");main.id="main";main.tabIndex=-1;main.append(el("h1","Storage unavailable"),el("p","Use a supported browser on HTTPS or localhost with local storage enabled."));mountLegacy(main)}
 }
